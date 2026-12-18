@@ -34,6 +34,20 @@ type PluginsDialogProps = {
 
 const SECRET_KEYS = new Set(['api', 'api_key', 'password', 'token', 'access_token', 'secret_key'])
 
+type ConnectionTestInstance = {
+  instance?: string
+  ok?: boolean
+  detail?: string
+  url?: string
+}
+
+type ConnectionTestResult = {
+  ok: boolean
+  status?: string
+  detail?: string
+  instances?: ConnectionTestInstance[]
+}
+
 function isSecretField(field: PluginConfigField) {
   return Boolean(field.secret) || String(field.type || '').toLowerCase() === 'secret' || SECRET_KEYS.has(field.key.toLowerCase())
 }
@@ -61,6 +75,8 @@ export default function PluginsDialog({ open, onClose, apiUrl, token, online, on
   const [secretSet, setSecretSet] = useState<Record<string, boolean>>({})
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [testing, setTesting] = useState(false)
+  const [testResult, setTestResult] = useState<ConnectionTestResult | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [addOpen, setAddOpen] = useState(false)
@@ -70,6 +86,7 @@ export default function PluginsDialog({ open, onClose, apiUrl, token, online, on
 
   function loadInstance(entry: PluginConfigEntry, instanceName: string) {
     const instance = entry.instances?.find((item) => item.name === instanceName) || entry.instances?.[0]
+    setTestResult(null)
     if (instance) {
       setSelectedInstance(instance.name)
       setIsNewInstance(false)
@@ -87,6 +104,7 @@ export default function PluginsDialog({ open, onClose, apiUrl, token, online, on
     setSelectedName(entry.name)
     setError('')
     setNotice('')
+    setTestResult(null)
     setNewInstanceName('')
     if (entry.multi_instance) {
       loadInstance(entry, entry.instances?.[0]?.name || '')
@@ -133,6 +151,36 @@ export default function PluginsDialog({ open, onClose, apiUrl, token, online, on
     setSecretSet({})
     setError('')
     setNotice('')
+    setTestResult(null)
+  }
+
+  async function testConnection() {
+    if (!selected) return
+    setTesting(true)
+    setError('')
+    setNotice('')
+    setTestResult(null)
+    try {
+      const body: Record<string, unknown> = { plugin: selected.name, values }
+      if (selected.multi_instance && selectedInstance.trim()) body.instance = selectedInstance.trim()
+      const response = await fetch(`${apiUrl.replace(/\/+$/, '')}/plugins/test`, {
+        method: 'POST',
+        headers: authHeaders(token, true),
+        body: JSON.stringify(body),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(data.error || `Connection test failed (${response.status})`)
+      setTestResult({
+        ok: Boolean(data.ok),
+        status: typeof data.status === 'string' ? data.status : undefined,
+        detail: typeof data.detail === 'string' ? data.detail : undefined,
+        instances: Array.isArray(data.instances) ? data.instances : undefined,
+      })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setTesting(false)
+    }
   }
 
   async function save() {
@@ -140,6 +188,7 @@ export default function PluginsDialog({ open, onClose, apiUrl, token, online, on
     setSaving(true)
     setError('')
     setNotice('')
+    setTestResult(null)
     const submittedApiToken = selected.name === 'api' ? String(values.token ?? '').trim() : ''
     try {
       const body: Record<string, unknown> = { action: 'save', plugin: selected.name, values }
@@ -253,6 +302,30 @@ export default function PluginsDialog({ open, onClose, apiUrl, token, online, on
                 </Box>
                 {error ? <Alert severity="error">{error}</Alert> : null}
                 {notice ? <Alert severity="success">{notice}</Alert> : null}
+                {testResult ? (
+                  <Alert severity={testResult.ok ? 'success' : 'error'}>
+                    <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                      {testResult.ok ? 'Connection test passed' : 'Connection test failed'}
+                    </Typography>
+                    {testResult.detail ? (
+                      <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{testResult.detail}</Typography>
+                    ) : null}
+                    {testResult.instances && testResult.instances.length > 1 ? (
+                      <Stack spacing={0.5} sx={{ mt: 1 }}>
+                        {testResult.instances.map((item, index) => (
+                          <Typography
+                            key={`${item.instance || 'instance'}-${index}`}
+                            variant="caption"
+                            sx={{ color: item.ok ? 'inherit' : 'error.main' }}
+                          >
+                            {item.instance || 'instance'}: {item.ok ? 'OK' : 'Failed'}
+                            {item.detail ? ` — ${item.detail}` : ''}
+                          </Typography>
+                        ))}
+                      </Stack>
+                    ) : null}
+                  </Alert>
+                ) : null}
                 {selected.multi_instance ? (
                   <Paper variant="outlined" sx={{ p: 1.5 }}>
                     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: { sm: 'center' } }}>
@@ -376,11 +449,18 @@ export default function PluginsDialog({ open, onClose, apiUrl, token, online, on
       <DialogActions sx={{ px: 3, py: 2 }}>
         <Button onClick={() => void fetchConfigs()} disabled={!online || loading}>Reload</Button>
         <Box sx={{ flex: 1 }} />
+        <Button
+          variant="outlined"
+          onClick={() => void testConnection()}
+          disabled={!selected || !online || saving || testing || (selected.multi_instance && !selectedInstance.trim())}
+        >
+          {testing ? 'Testing…' : 'Test connection'}
+        </Button>
         <Button onClick={onClose}>Close</Button>
         <Button
           variant="contained"
           onClick={() => void save()}
-          disabled={!selected || !online || saving || (selected.multi_instance && !selectedInstance.trim())}
+          disabled={!selected || !online || saving || testing || (selected.multi_instance && !selectedInstance.trim())}
         >
           {saving ? 'Saving…' : 'Save'}
         </Button>
