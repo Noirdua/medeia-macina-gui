@@ -103,7 +103,7 @@ export default function SettingsDialog({
           <Alert severity={online ? 'success' : 'warning'} icon={false}>
             {online
               ? `Connected to the Medeia API. ${pluginCount} plugins loaded.${authRequired ? ' Token required.' : ''}`
-              : 'Not connected. Start Medeia with plugin.api.enabled and keep it running with python -m plugins.api.'}
+              : 'Not connected. Start the Medeia API (python run_api.py --start) and make sure plugin.api.enabled is set.'}
           </Alert>
           <TextField
             label="API URL"

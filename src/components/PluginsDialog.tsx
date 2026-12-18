@@ -19,6 +19,7 @@ import {
   Typography,
 } from '@mui/material'
 import { authHeaders } from '../lib/api'
+import AddPluginsDialog from './AddPluginsDialog'
 import type { PluginConfigEntry, PluginConfigField } from '../types'
 
 type PluginsDialogProps = {
@@ -62,6 +63,7 @@ export default function PluginsDialog({ open, onClose, apiUrl, token, online, on
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [addOpen, setAddOpen] = useState(false)
 
   const selected = entries.find((item) => item.name === selectedName) || null
   const instances = selected?.instances || []
@@ -210,13 +212,20 @@ export default function PluginsDialog({ open, onClose, apiUrl, token, online, on
   }
 
   return (
+    <>
     <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
       <DialogTitle>Plugin settings</DialogTitle>
       <DialogContent dividers sx={{ p: 0 }}>
         {!online ? <Alert severity="warning" sx={{ m: 2 }}>Connect to the Medeia API first.</Alert> : null}
         {loading ? <Typography variant="body2" color="text.secondary" sx={{ p: 2 }}>Loading plugins…</Typography> : null}
         <Box sx={{ display: 'flex', minHeight: 420 }}>
-          <List sx={{ width: 220, borderRight: '1px solid rgba(255,255,255,0.08)', flexShrink: 0, py: 1 }}>
+          <Box sx={{ width: 220, borderRight: '1px solid rgba(255,255,255,0.08)', flexShrink: 0, display: 'flex', flexDirection: 'column' }}>
+            <Box sx={{ p: 1, borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+              <Button fullWidth variant="outlined" size="small" onClick={() => setAddOpen(true)} disabled={!online}>
+                Add more…
+              </Button>
+            </Box>
+          <List sx={{ flex: 1, overflow: 'auto', py: 1 }}>
             {entries.map((entry) => (
               <ListItemButton
                 key={entry.name}
@@ -233,6 +242,7 @@ export default function PluginsDialog({ open, onClose, apiUrl, token, online, on
               </ListItemButton>
             ))}
           </List>
+          </Box>
           <Box sx={{ flex: 1, p: 2, minWidth: 0 }}>
             {selected ? (
               <Stack spacing={1.5}>
@@ -376,5 +386,16 @@ export default function PluginsDialog({ open, onClose, apiUrl, token, online, on
         </Button>
       </DialogActions>
     </Dialog>
+    <AddPluginsDialog
+      open={addOpen}
+      onClose={() => setAddOpen(false)}
+      apiUrl={apiUrl}
+      token={token}
+      onInstalled={() => {
+        void fetchConfigs()
+        onSaved()
+      }}
+    />
+    </>
   )
 }

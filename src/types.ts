@@ -86,6 +86,24 @@ export type PluginConfigInstance = {
   values: Record<string, unknown>
   secret_set: Record<string, boolean>
 }
+export type AvailablePlugin = {
+  name: string
+  kind: string
+  installed: boolean
+  version: string
+  author: string
+  description: string
+  path?: string
+}
+export type PluginInstallResult = {
+  name: string
+  ok: boolean
+  status: string
+  from?: string
+  to?: string
+  source?: string
+  detail?: string
+}
 export type PluginConfigEntry = {
   name: string
   label: string
