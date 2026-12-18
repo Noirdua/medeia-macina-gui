@@ -3,3 +3,13 @@ dist/
 .env
 .env.local
 *.log
+.vite/
+.cache/
+coverage/
+test-results/
+playwright-report/
+*.tsbuildinfo
+.env.*.local
+.vscode/
+.idea/
+.kilo/
