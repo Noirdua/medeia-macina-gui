@@ -303,9 +303,11 @@ export default function PluginsDialog({ open, onClose, apiUrl, token, online, on
                 {error ? <Alert severity="error">{error}</Alert> : null}
                 {notice ? <Alert severity="success">{notice}</Alert> : null}
                 {testResult ? (
-                  <Alert severity={testResult.ok ? 'success' : 'error'}>
+                  <Alert severity={testResult.ok ? (testResult.status === 'unverified' ? 'warning' : 'success') : 'error'}>
                     <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                      {testResult.ok ? 'Connection test passed' : 'Connection test failed'}
+                      {testResult.ok
+                        ? (testResult.status === 'unverified' ? 'Configuration looks valid — no live test available' : 'Connection test passed')
+                        : 'Connection test failed'}
                     </Typography>
                     {testResult.detail ? (
                       <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{testResult.detail}</Typography>
