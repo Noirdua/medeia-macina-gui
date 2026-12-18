@@ -9,6 +9,7 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  LinearProgress,
   List,
   Paper,
   Stack,
@@ -26,6 +27,18 @@ type AddPluginsDialogProps = {
   onInstalled: () => void
 }
 
+type InstallStatus = {
+  running?: boolean
+  total?: number
+  completed?: number
+  current?: string
+  phase?: string
+  results?: PluginInstallResult[]
+  available?: AvailablePlugin[]
+  error?: string
+  install_ok?: boolean
+}
+
 export default function AddPluginsDialog({ open, onClose, apiUrl, token, onInstalled }: AddPluginsDialogProps) {
   const base = apiUrl.replace(/\/+$/, '')
   const [source, setSource] = useState('')
@@ -33,8 +46,9 @@ export default function AddPluginsDialog({ open, onClose, apiUrl, token, onInsta
   const [available, setAvailable] = useState<AvailablePlugin[]>([])
   const [selected, setSelected] = useState<string[]>([])
   const [results, setResults] = useState<PluginInstallResult[]>([])
+  const [installStatus, setInstallStatus] = useState<InstallStatus | null>(null)
   const [loading, setLoading] = useState(false)
-  const [installing, setInstalling] = useState('')
+  const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
@@ -48,6 +62,7 @@ export default function AddPluginsDialog({ open, onClose, apiUrl, token, onInsta
     setNotice('')
     setResults([])
     setSelected([])
+    setInstallStatus(null)
     setLoading(true)
     try {
       const response = await fetch(`${base}/plugins/source`, { headers: authHeaders(token) })
@@ -92,9 +107,11 @@ export default function AddPluginsDialog({ open, onClose, apiUrl, token, onInsta
   async function install(names: string[], force = false) {
     const wanted = names.map((name) => String(name || '').trim()).filter(Boolean)
     if (!wanted.length) return
-    setInstalling(wanted.join(','))
+    setBusy(true)
     setError('')
     setNotice('')
+    setResults([])
+    setInstallStatus({ running: true, total: wanted.length, completed: 0, current: wanted[0], phase: `Starting ${wanted[0]}...`, results: [] })
     try {
       const response = await fetch(`${base}/plugins/install`, {
         method: 'POST',
@@ -102,38 +119,54 @@ export default function AddPluginsDialog({ open, onClose, apiUrl, token, onInsta
         body: JSON.stringify({ names: wanted, source, branch, force }),
       })
       const data = await response.json().catch(() => ({}))
-      if (!response.ok || (data.ok === false && !Array.isArray(data.results))) {
+      if (!response.ok || data.ok === false) {
         throw new Error(data.error || `Plugin install failed (${response.status})`)
       }
-      const installResults: PluginInstallResult[] = Array.isArray(data.results) ? data.results : []
-      setResults(installResults)
-      if (Array.isArray(data.available)) {
-        const plugins: AvailablePlugin[] = data.available
-        setAvailable(plugins)
-      } else {
-        await loadAvailable()
-      }
-      const succeeded = installResults.filter((row) => row.ok)
-      const failed = installResults.filter((row) => !row.ok)
-      if (succeeded.length) {
-        const summary = succeeded
-          .map((row) => `${row.name}: ${row.status || 'installed'}`)
-          .join(', ')
-        setNotice(`Plugin changes applied — ${summary}`)
-        setSelected((prev) => prev.filter((name) => !wanted.includes(name)))
-        onInstalled()
-      }
-      if (failed.length) {
-        setError(failed.map((row) => `${row.name}: ${row.detail || row.status || 'failed'}`).join('; '))
+      setInstallStatus(data)
+      while (true) {
+        await new Promise((resolve) => setTimeout(resolve, 700))
+        const statusResponse = await fetch(`${base}/plugins/install/status`, {
+          headers: authHeaders(token),
+        })
+        const statusData = await statusResponse.json().catch(() => ({}))
+        if (!statusResponse.ok || statusData.ok === false) {
+          throw new Error(statusData.error || `Could not read install progress (${statusResponse.status})`)
+        }
+        setInstallStatus(statusData)
+        if (Array.isArray(statusData.results)) setResults(statusData.results)
+        if (!statusData.running) {
+          if (Array.isArray(statusData.available)) setAvailable(statusData.available)
+          else await loadAvailable()
+          const installResults: PluginInstallResult[] = Array.isArray(statusData.results) ? statusData.results : []
+          if (statusData.error) setError(String(statusData.error))
+          const succeeded = installResults.filter((row) => row.ok)
+          const failed = installResults.filter((row) => !row.ok)
+          if (succeeded.length) {
+            const summary = succeeded
+              .map((row) => `${row.name}: ${row.status || 'installed'}`)
+              .join(', ')
+            setNotice(`Plugin changes applied — ${summary}`)
+            setSelected((prev) => prev.filter((name) => !wanted.includes(name)))
+            onInstalled()
+          }
+          if (failed.length) {
+            setError(failed.map((row) => `${row.name}: ${row.detail || row.status || 'failed'}`).join('; '))
+          }
+          break
+        }
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
-      setInstalling('')
+      setBusy(false)
     }
   }
 
   const selectedNames = selected.filter((name) => available.some((item) => item.name === name))
+  const total = Number(installStatus?.total || 0)
+  const completed = Number(installStatus?.completed || 0)
+  const current = String(installStatus?.current || '')
+  const busyPhase = String(installStatus?.phase || (current ? `Installing ${current}...` : 'Installing plugins...'))
 
   function toggle(name: string) {
     setSelected((prev) => (prev.includes(name) ? prev.filter((item) => item !== name) : [...prev, name]))
@@ -165,7 +198,7 @@ export default function AddPluginsDialog({ open, onClose, apiUrl, token, onInsta
                   onChange={(event) => setBranch(event.target.value)}
                   sx={{ width: { xs: '100%', md: 160 } }}
                 />
-                <Button variant="outlined" onClick={() => void loadAvailable()} disabled={loading || installing !== '' || !source.trim()}>
+                <Button variant="outlined" onClick={() => void loadAvailable()} disabled={loading || busy || !source.trim()}>
                   {loading ? 'Loading…' : 'Load plugins'}
                 </Button>
               </Stack>
@@ -175,26 +208,48 @@ export default function AddPluginsDialog({ open, onClose, apiUrl, token, onInsta
             </Stack>
           </Paper>
 
+          {busy || installStatus?.running ? (
+            <Paper variant="outlined" sx={{ p: 1.5 }}>
+              <Stack spacing={1}>
+                <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                  <Typography variant="body2" sx={{ fontWeight: 600, flex: 1, minWidth: 0 }}>
+                    {busyPhase}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    {completed}/{total || '?'}
+                  </Typography>
+                </Stack>
+                <LinearProgress
+                  variant={total > 0 ? 'determinate' : 'indeterminate'}
+                  value={total > 0 ? Math.min(100, (completed / total) * 100) : undefined}
+                />
+                <Typography variant="caption" color="text.secondary">
+                  Keep this window open while dependencies and browser downloads finish.
+                </Typography>
+              </Stack>
+            </Paper>
+          ) : null}
+
           <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
             <Typography variant="subtitle2">Available plugins ({available.length})</Typography>
             <Box sx={{ flex: 1 }} />
             <Button
               size="small"
               onClick={() => setSelected(available.map((item) => item.name))}
-              disabled={loading || !available.length}
+              disabled={loading || busy || !available.length}
             >
               Select all
             </Button>
-            <Button size="small" onClick={() => setSelected([])} disabled={!selectedNames.length}>
+            <Button size="small" onClick={() => setSelected([])} disabled={busy || !selectedNames.length}>
               Clear
             </Button>
             <Button
               size="small"
               variant="contained"
               onClick={() => void install(selectedNames)}
-              disabled={loading || installing !== '' || !selectedNames.length}
+              disabled={loading || busy || !selectedNames.length}
             >
-              {installing && selectedNames.length > 1 ? 'Installing…' : `Install selected (${selectedNames.length})`}
+              {busy ? 'Installing…' : `Install selected (${selectedNames.length})`}
             </Button>
           </Stack>
 
@@ -205,50 +260,69 @@ export default function AddPluginsDialog({ open, onClose, apiUrl, token, onInsta
           ) : (
             <Paper variant="outlined" sx={{ maxHeight: 380, overflow: 'auto' }}>
               <List disablePadding>
-                {available.map((plugin) => (
-                  <Box
-                    key={plugin.name}
-                    sx={{
-                      display: 'flex',
-                      alignItems: 'flex-start',
-                      gap: 1,
-                      px: 1.5,
-                      py: 1.25,
-                      borderBottom: '1px solid rgba(255,255,255,0.06)',
-                      '&:last-of-type': { borderBottom: 'none' },
-                    }}
-                  >
-                    <Checkbox
-                      size="small"
-                      checked={selected.includes(plugin.name)}
-                      onChange={() => toggle(plugin.name)}
-                      sx={{ p: 0.5 }}
-                    />
-                    <Box sx={{ flex: 1, minWidth: 0 }}>
-                      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                        <Typography variant="body2" sx={{ fontWeight: 600 }}>{plugin.name}</Typography>
-                        {plugin.version ? <Chip size="small" label={`v${plugin.version}`} /> : null}
-                        {plugin.installed ? <Chip size="small" color="success" label="Installed" /> : null}
-                      </Stack>
-                      {plugin.description ? (
-                        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
-                          {plugin.description}
-                        </Typography>
-                      ) : null}
-                      <Typography variant="caption" color="text.secondary">
-                        {[plugin.author, plugin.kind].filter(Boolean).join(' · ')}
-                      </Typography>
-                    </Box>
-                    <Button
-                      size="small"
-                      variant={plugin.installed ? 'outlined' : 'contained'}
-                      onClick={() => void install([plugin.name], plugin.installed)}
-                      disabled={installing !== ''}
+                {available.map((plugin) => {
+                  const rowResult = results.find((row) => row.name === plugin.name)
+                  const isCurrent = busy && current === plugin.name
+                  return (
+                    <Box
+                      key={plugin.name}
+                      sx={{
+                        display: 'flex',
+                        alignItems: 'flex-start',
+                        gap: 1,
+                        px: 1.5,
+                        py: 1.25,
+                        borderBottom: '1px solid rgba(255,255,255,0.06)',
+                        '&:last-of-type': { borderBottom: 'none' },
+                        bgcolor: isCurrent ? 'rgba(79,156,249,0.08)' : undefined,
+                      }}
                     >
-                      {installing === plugin.name ? 'Installing…' : plugin.installed ? 'Reinstall' : 'Install'}
-                    </Button>
-                  </Box>
-                ))}
+                      <Checkbox
+                        size="small"
+                        checked={selected.includes(plugin.name)}
+                        onChange={() => toggle(plugin.name)}
+                        disabled={busy}
+                        sx={{ p: 0.5 }}
+                      />
+                      <Box sx={{ flex: 1, minWidth: 0 }}>
+                        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                          <Typography variant="body2" sx={{ fontWeight: 600 }}>{plugin.name}</Typography>
+                          {plugin.version ? <Chip size="small" label={`v${plugin.version}`} /> : null}
+                          {plugin.installed ? <Chip size="small" color="success" label="Installed" /> : null}
+                          {isCurrent ? <Chip size="small" color="info" label="Installing…" /> : null}
+                          {!isCurrent && rowResult ? (
+                            <Chip
+                              size="small"
+                              color={rowResult.ok ? 'success' : 'error'}
+                              label={rowResult.status || (rowResult.ok ? 'ok' : 'failed')}
+                            />
+                          ) : null}
+                        </Stack>
+                        {plugin.description ? (
+                          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
+                            {plugin.description}
+                          </Typography>
+                        ) : null}
+                        <Typography variant="caption" color="text.secondary">
+                          {[plugin.author, plugin.kind].filter(Boolean).join(' · ')}
+                        </Typography>
+                        {!isCurrent && rowResult && !rowResult.ok && rowResult.detail ? (
+                          <Typography variant="caption" color="error.main" sx={{ display: 'block', mt: 0.5 }}>
+                            {rowResult.detail}
+                          </Typography>
+                        ) : null}
+                      </Box>
+                      <Button
+                        size="small"
+                        variant={plugin.installed ? 'outlined' : 'contained'}
+                        onClick={() => void install([plugin.name], plugin.installed)}
+                        disabled={busy || loading}
+                      >
+                        {isCurrent ? 'Installing…' : plugin.installed ? 'Reinstall' : 'Install'}
+                      </Button>
+                    </Box>
+                  )
+                })}
               </List>
             </Paper>
           )}
@@ -265,7 +339,7 @@ export default function AddPluginsDialog({ open, onClose, apiUrl, token, onInsta
                       color={row.ok ? 'success' : 'error'}
                       label={row.status || (row.ok ? 'ok' : 'fail')}
                     />
-                    <Typography variant="caption" color="text.secondary" sx={{ flex: 1, minWidth: 0 }}>
+                    <Typography variant="caption" color="text.secondary" sx={{ flex: 1, minWidth: 0, whiteSpace: 'pre-wrap' }}>
                       {row.detail || ''}
                     </Typography>
                   </Stack>
@@ -276,7 +350,7 @@ export default function AddPluginsDialog({ open, onClose, apiUrl, token, onInsta
         </Stack>
       </DialogContent>
       <DialogActions sx={{ px: 3, py: 2 }}>
-        <Button onClick={onClose}>Close</Button>
+        <Button onClick={onClose} disabled={busy}>Close</Button>
       </DialogActions>
     </Dialog>
   )
