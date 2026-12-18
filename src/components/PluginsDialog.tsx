@@ -1,0 +1,380 @@
+import React, { useEffect, useState } from 'react'
+import {
+  Alert,
+  Box,
+  Button,
+  Checkbox,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControlLabel,
+  List,
+  ListItemButton,
+  ListItemText,
+  MenuItem,
+  Paper,
+  Stack,
+  TextField,
+  Typography,
+} from '@mui/material'
+import { authHeaders } from '../lib/api'
+import type { PluginConfigEntry, PluginConfigField } from '../types'
+
+type PluginsDialogProps = {
+  open: boolean
+  onClose: () => void
+  apiUrl: string
+  token: string
+  online: boolean
+  onSaved: () => void
+  onTokenChanged?: (token: string) => void
+}
+
+const SECRET_KEYS = new Set(['api', 'api_key', 'password', 'token', 'access_token', 'secret_key'])
+
+function isSecretField(field: PluginConfigField) {
+  return Boolean(field.secret) || String(field.type || '').toLowerCase() === 'secret' || SECRET_KEYS.has(field.key.toLowerCase())
+}
+
+function defaultValue(field: PluginConfigField): unknown {
+  if (field.default !== undefined && field.default !== null) return field.default
+  const kind = String(field.type || 'text').toLowerCase()
+  if (kind === 'boolean') return false
+  return ''
+}
+
+function defaultsFor(entry: PluginConfigEntry): Record<string, unknown> {
+  const values: Record<string, unknown> = {}
+  for (const field of entry.schema) values[field.key] = defaultValue(field)
+  return values
+}
+
+export default function PluginsDialog({ open, onClose, apiUrl, token, online, onSaved, onTokenChanged }: PluginsDialogProps) {
+  const [entries, setEntries] = useState<PluginConfigEntry[]>([])
+  const [selectedName, setSelectedName] = useState('')
+  const [selectedInstance, setSelectedInstance] = useState('')
+  const [isNewInstance, setIsNewInstance] = useState(false)
+  const [newInstanceName, setNewInstanceName] = useState('')
+  const [values, setValues] = useState<Record<string, unknown>>({})
+  const [secretSet, setSecretSet] = useState<Record<string, boolean>>({})
+  const [loading, setLoading] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+
+  const selected = entries.find((item) => item.name === selectedName) || null
+  const instances = selected?.instances || []
+
+  function loadInstance(entry: PluginConfigEntry, instanceName: string) {
+    const instance = entry.instances?.find((item) => item.name === instanceName) || entry.instances?.[0]
+    if (instance) {
+      setSelectedInstance(instance.name)
+      setIsNewInstance(false)
+      setValues({ ...instance.values })
+      setSecretSet({ ...instance.secret_set })
+    } else {
+      setSelectedInstance('')
+      setIsNewInstance(false)
+      setValues(defaultsFor(entry))
+      setSecretSet({})
+    }
+  }
+
+  function selectEntry(entry: PluginConfigEntry) {
+    setSelectedName(entry.name)
+    setError('')
+    setNotice('')
+    setNewInstanceName('')
+    if (entry.multi_instance) {
+      loadInstance(entry, entry.instances?.[0]?.name || '')
+    } else {
+      setSelectedInstance('')
+      setIsNewInstance(false)
+      setValues({ ...(entry.values || {}) })
+      setSecretSet({ ...(entry.secret_set || {}) })
+    }
+  }
+
+  async function fetchConfigs(selectName?: string) {
+    if (!online) return
+    setLoading(true)
+    setError('')
+    try {
+      const response = await fetch(`${apiUrl.replace(/\/+$/, '')}/plugins/config`, {
+        headers: authHeaders(token),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok || data.ok === false) throw new Error(data.error || 'Could not load plugin settings.')
+      const plugins: PluginConfigEntry[] = Array.isArray(data.plugins) ? data.plugins : []
+      setEntries(plugins)
+      const target = plugins.find((item) => item.name === (selectName || selectedName)) || plugins[0]
+      if (target) selectEntry(target)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    if (open) void fetchConfigs()
+  }, [open, online])
+
+  function startNewInstance() {
+    if (!selected) return
+    const name = newInstanceName.trim()
+    if (!name) return
+    setSelectedInstance(name)
+    setIsNewInstance(true)
+    setValues(defaultsFor(selected))
+    setSecretSet({})
+    setError('')
+    setNotice('')
+  }
+
+  async function save() {
+    if (!selected) return
+    setSaving(true)
+    setError('')
+    setNotice('')
+    const submittedApiToken = selected.name === 'api' ? String(values.token ?? '').trim() : ''
+    try {
+      const body: Record<string, unknown> = { action: 'save', plugin: selected.name, values }
+      if (selected.multi_instance) body.instance = selectedInstance.trim()
+      const response = await fetch(`${apiUrl.replace(/\/+$/, '')}/plugins/config`, {
+        method: 'POST',
+        headers: authHeaders(token, true),
+        body: JSON.stringify(body),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok || data.ok === false) throw new Error(data.error || `Save failed (${response.status})`)
+      const updated: PluginConfigEntry | undefined = data.plugin
+      if (updated) {
+        setEntries((prev) => {
+          const exists = prev.some((item) => item.name === updated.name)
+          return exists ? prev.map((item) => (item.name === updated.name ? updated : item)) : [...prev, updated]
+        })
+        setSelectedName(updated.name)
+        if (updated.multi_instance) {
+          const instance = updated.instances?.find((item) => item.name === selectedInstance) || updated.instances?.[0]
+          if (instance) {
+            setSelectedInstance(instance.name)
+            setIsNewInstance(false)
+            setValues({ ...instance.values })
+            setSecretSet({ ...instance.secret_set })
+          }
+        } else {
+          setValues({ ...(updated.values || {}) })
+          setSecretSet({ ...(updated.secret_set || {}) })
+        }
+      }
+      setNewInstanceName('')
+      setNotice('Settings saved.')
+      if (submittedApiToken && onTokenChanged) onTokenChanged(submittedApiToken)
+      onSaved()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function deleteInstance() {
+    if (!selected || !selected.multi_instance || !selectedInstance || isNewInstance) return
+    if (!window.confirm(`Delete instance '${selectedInstance}' from ${selected.label || selected.name}?`)) return
+    setSaving(true)
+    setError('')
+    setNotice('')
+    try {
+      const response = await fetch(`${apiUrl.replace(/\/+$/, '')}/plugins/config`, {
+        method: 'POST',
+        headers: authHeaders(token, true),
+        body: JSON.stringify({ action: 'delete_instance', plugin: selected.name, instance: selectedInstance }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok || data.ok === false) throw new Error(data.error || `Delete failed (${response.status})`)
+      const updated: PluginConfigEntry | undefined = data.plugin
+      if (updated) {
+        setEntries((prev) => prev.map((item) => (item.name === updated.name ? updated : item)))
+        setSelectedName(updated.name)
+        loadInstance(updated, updated.instances?.[0]?.name || '')
+      }
+      setNotice('Instance removed.')
+      onSaved()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
+      <DialogTitle>Plugin settings</DialogTitle>
+      <DialogContent dividers sx={{ p: 0 }}>
+        {!online ? <Alert severity="warning" sx={{ m: 2 }}>Connect to the Medeia API first.</Alert> : null}
+        {loading ? <Typography variant="body2" color="text.secondary" sx={{ p: 2 }}>Loading plugins…</Typography> : null}
+        <Box sx={{ display: 'flex', minHeight: 420 }}>
+          <List sx={{ width: 220, borderRight: '1px solid rgba(255,255,255,0.08)', flexShrink: 0, py: 1 }}>
+            {entries.map((entry) => (
+              <ListItemButton
+                key={entry.name}
+                selected={entry.name === selectedName}
+                onClick={() => selectEntry(entry)}
+                sx={{ py: 0.75 }}
+              >
+                <ListItemText
+                  primary={entry.label || entry.name}
+                  secondary={entry.name}
+                  primaryTypographyProps={{ variant: 'body2', fontWeight: 600 }}
+                  secondaryTypographyProps={{ variant: 'caption' }}
+                />
+              </ListItemButton>
+            ))}
+          </List>
+          <Box sx={{ flex: 1, p: 2, minWidth: 0 }}>
+            {selected ? (
+              <Stack spacing={1.5}>
+                <Box>
+                  <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>{selected.label || selected.name}</Typography>
+                  <Typography variant="body2" color="text.secondary">{selected.description || selected.name}</Typography>
+                  {selected.helper ? <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>{selected.helper}</Typography> : null}
+                </Box>
+                {error ? <Alert severity="error">{error}</Alert> : null}
+                {notice ? <Alert severity="success">{notice}</Alert> : null}
+                {selected.multi_instance ? (
+                  <Paper variant="outlined" sx={{ p: 1.5 }}>
+                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: { sm: 'center' } }}>
+                      <TextField
+                        select
+                        size="small"
+                        label="Instance"
+                        value={isNewInstance ? '' : selectedInstance}
+                        onChange={(event) => {
+                          const value = event.target.value
+                          setSelectedInstance(value)
+                          setIsNewInstance(false)
+                          loadInstance(selected, value)
+                        }}
+                        sx={{ minWidth: 180 }}
+                      >
+                        {instances.map((instance) => (
+                          <MenuItem key={instance.name} value={instance.name}>{instance.name}</MenuItem>
+                        ))}
+                      </TextField>
+                      <TextField
+                        size="small"
+                        label="New instance"
+                        placeholder="name"
+                        value={newInstanceName}
+                        onChange={(event) => setNewInstanceName(event.target.value)}
+                        sx={{ flex: 1 }}
+                      />
+                      <Button variant="outlined" onClick={startNewInstance} disabled={!newInstanceName.trim()}>
+                        Add instance
+                      </Button>
+                      {!isNewInstance && selectedInstance ? (
+                        <Button color="error" onClick={() => void deleteInstance()} disabled={saving}>Delete</Button>
+                      ) : null}
+                    </Stack>
+                    {isNewInstance ? (
+                      <Typography variant="caption" color="primary.main" sx={{ display: 'block', mt: 1 }}>
+                        Creating new instance: {selectedInstance}
+                      </Typography>
+                    ) : null}
+                  </Paper>
+                ) : null}
+                <Stack spacing={1.5}>
+                  {selected.schema.map((field) => {
+                    const key = field.key
+                    const label = `${field.label || key}${field.required ? ' *' : ''}`
+                    const value = values[key]
+                    const kind = String(field.type || 'text').toLowerCase()
+                    const helper = field.help || undefined
+                    if (kind === 'boolean') {
+                      return (
+                        <FormControlLabel
+                          key={key}
+                          control={
+                            <Checkbox
+                              size="small"
+                              checked={Boolean(value)}
+                              onChange={(event) => setValues((prev) => ({ ...prev, [key]: event.target.checked }))}
+                            />
+                          }
+                          label={label}
+                        />
+                      )
+                    }
+                    if (field.choices?.length) {
+                      return (
+                        <TextField
+                          key={key}
+                          select
+                          size="small"
+                          label={label}
+                          value={value === undefined || value === null ? '' : String(value)}
+                          onChange={(event) => setValues((prev) => ({ ...prev, [key]: event.target.value }))}
+                          helperText={helper}
+                          fullWidth
+                        >
+                          {!field.required ? <MenuItem value="">(none)</MenuItem> : null}
+                          {field.choices.map((choice) => <MenuItem key={choice} value={choice}>{choice}</MenuItem>)}
+                        </TextField>
+                      )
+                    }
+                    if (isSecretField(field)) {
+                      return (
+                        <TextField
+                          key={key}
+                          size="small"
+                          type="password"
+                          label={label}
+                          value={value === undefined || value === null ? '' : String(value)}
+                          placeholder={secretSet[key] ? 'Configured — leave blank to keep' : (field.placeholder || '')}
+                          onChange={(event) => setValues((prev) => ({ ...prev, [key]: event.target.value }))}
+                          helperText={secretSet[key] ? 'A value is stored. Leave blank to keep it.' : helper}
+                          fullWidth
+                        />
+                      )
+                    }
+                    return (
+                      <TextField
+                        key={key}
+                        size="small"
+                        label={label}
+                        type={kind === 'integer' || kind === 'int' || kind === 'float' ? 'number' : undefined}
+                        value={value === undefined || value === null ? '' : String(value)}
+                        placeholder={field.placeholder || ''}
+                        onChange={(event) => setValues((prev) => ({ ...prev, [key]: event.target.value }))}
+                        helperText={helper}
+                        multiline={kind === 'multiline'}
+                        minRows={kind === 'multiline' ? 3 : undefined}
+                        fullWidth
+                      />
+                    )
+                  })}
+                </Stack>
+              </Stack>
+            ) : (
+              <Typography variant="body2" color="text.secondary">Choose a plugin.</Typography>
+            )}
+          </Box>
+        </Box>
+      </DialogContent>
+      <DialogActions sx={{ px: 3, py: 2 }}>
+        <Button onClick={() => void fetchConfigs()} disabled={!online || loading}>Reload</Button>
+        <Box sx={{ flex: 1 }} />
+        <Button onClick={onClose}>Close</Button>
+        <Button
+          variant="contained"
+          onClick={() => void save()}
+          disabled={!selected || !online || saving || (selected.multi_instance && !selectedInstance.trim())}
+        >
+          {saving ? 'Saving…' : 'Save'}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  )
+}
