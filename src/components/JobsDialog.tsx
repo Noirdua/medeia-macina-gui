@@ -1,0 +1,97 @@
+import React from 'react'
+import {
+  Alert,
+  Box,
+  Button,
+  Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  List,
+  ListItemButton,
+  Stack,
+  Typography,
+} from '@mui/material'
+import JobProgressPanel from './JobProgressPanel'
+import type { JobSnapshot } from '../types'
+
+type JobsDialogProps = {
+  open: boolean
+  onClose: () => void
+  jobs: JobSnapshot[]
+  selectedJobId: string
+  onSelectJob: (jobId: string) => void
+  jobDetail: JobSnapshot | null
+}
+
+function statusColor(status: string): 'default' | 'primary' | 'success' | 'error' | 'warning' {
+  if (status === 'running') return 'primary'
+  if (status === 'completed') return 'success'
+  if (status === 'failed') return 'error'
+  if (status === 'queued') return 'warning'
+  return 'default'
+}
+
+export default function JobsDialog({ open, onClose, jobs, selectedJobId, onSelectJob, jobDetail }: JobsDialogProps) {
+  return (
+    <Dialog open={open} onClose={onClose} maxWidth="lg" fullWidth>
+      <DialogTitle>Jobs</DialogTitle>
+      <DialogContent dividers sx={{ p: 0 }}>
+        <Box sx={{ display: 'flex', minHeight: 420, maxHeight: '70vh' }}>
+          <Box sx={{ width: 320, borderRight: '1px solid rgba(255,255,255,0.08)', overflow: 'auto', flexShrink: 0 }}>
+            {jobs.length === 0 ? (
+              <Alert severity="info" sx={{ m: 2 }}>No jobs have been submitted yet.</Alert>
+            ) : (
+              <List disablePadding>
+                {jobs.map((job) => (
+                  <ListItemButton
+                    key={job.job_id}
+                    selected={job.job_id === selectedJobId}
+                    onClick={() => onSelectJob(job.job_id)}
+                    sx={{ alignItems: 'flex-start', borderBottom: '1px solid rgba(255,255,255,0.06)' }}
+                  >
+                    <Box sx={{ flex: 1, minWidth: 0 }}>
+                      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+                        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                          {job.number ? (
+                            <Typography variant="caption" sx={{ fontWeight: 700, color: 'text.secondary' }}>
+                              #{job.number}
+                            </Typography>
+                          ) : null}
+                          <Chip
+                            size="small"
+                            label={job.status || 'unknown'}
+                            color={statusColor(job.status)}
+                            variant={job.status === 'completed' ? 'filled' : 'outlined'}
+                          />
+                        </Stack>
+                        <Typography variant="caption" color="text.secondary">{job.percent || 0}%</Typography>
+                      </Stack>
+                      <Typography variant="body2" sx={{ mt: 0.75, wordBreak: 'break-all' }}>
+                        {job.command || job.job_id}
+                      </Typography>
+                      {job.status_text && job.status !== 'completed' ? (
+                        <Typography variant="caption" color="text.secondary">{job.status_text}</Typography>
+                      ) : null}
+                    </Box>
+                  </ListItemButton>
+                ))}
+              </List>
+            )}
+          </Box>
+          <Box sx={{ flex: 1, p: 2, minWidth: 0, overflow: 'auto' }}>
+            {jobDetail ? (
+              <JobProgressPanel job={jobDetail} />
+            ) : (
+              <Typography variant="body2" color="text.secondary">Select a job to view its progress and log.</Typography>
+            )}
+          </Box>
+        </Box>
+      </DialogContent>
+      <DialogActions sx={{ px: 3, py: 2 }}>
+        <Button onClick={onClose}>Close</Button>
+      </DialogActions>
+    </Dialog>
+  )
+}

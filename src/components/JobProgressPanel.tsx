@@ -24,6 +24,7 @@ export default function JobProgressPanel({ job }: { job: JobSnapshot }) {
       <CardContent>
         <Stack direction="row" spacing={1} sx={{ alignItems: 'baseline', justifyContent: 'space-between' }}>
           <Typography variant="subtitle2">
+            {job.number ? `Job #${job.number} · ` : ''}
             {complete ? 'Pipeline complete' : failed ? 'Pipeline failed' : `Pipeline: ${job.status_text || job.status}`}
           </Typography>
           <Typography variant="caption" color="text.secondary">{job.percent}%</Typography>

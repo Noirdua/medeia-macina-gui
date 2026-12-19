@@ -50,6 +50,7 @@ export function resultTable(data: ResultPayload): ResultTable {
     actions: data.actions || [],
     details: data.details,
     message: data.message,
+    bulk: data.bulk,
   }
 }
 

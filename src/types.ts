@@ -8,8 +8,67 @@ export type FormatRow = {
   kind?: string
   height?: number
   abr?: number
+  label?: string
+  url?: string
+  format?: string
+  source?: string
+  type_label?: string
 }
-export type Probe = { title: string; extractor: string; uploader: string; duration: number; url: string; playlist: boolean; entries: number; formats: FormatRow[]; warning?: string }
+export type ProbeField = { label: string; value: string }
+export type ProbeOption = { key: string; label?: string; type?: string; choices?: string[]; default?: string }
+export type ProbeEdition = {
+  edition_id: string
+  title?: string
+  publish_date?: string
+  publishers?: string
+  languages?: string
+  isbn_10?: string
+  isbn_13?: string
+  archive_id?: string
+  borrowable?: boolean
+  status?: string
+  current?: boolean
+  url?: string
+  read_url?: string
+  borrow_url?: string
+}
+export type Probe = {
+  title: string
+  extractor: string
+  uploader: string
+  duration: number
+  url: string
+  playlist: boolean
+  entries: number
+  formats: FormatRow[]
+  warning?: string
+  plugin?: string
+  download_plugin?: string
+  fields?: ProbeField[]
+  options?: ProbeOption[]
+  editions?: ProbeEdition[]
+  borrowable?: boolean
+  media_type?: string
+  read_url?: string
+  borrow_url?: string
+  duplicate_check?: {
+    checked?: boolean
+    duplicate?: boolean
+    count?: number
+    summary?: string
+    error?: string
+    matches?: Array<{
+      title?: string
+      store?: string
+      instance?: string
+      hash?: string
+      ext?: string
+      size?: number
+      url?: string
+      plugin?: string
+    }>
+  }
+}
 export type RowAction = { label: string; command: string; pipe?: boolean; view?: string; auto_stage?: boolean; needs_destination?: boolean }
 export type DetailLink = { href: string; label: string }
 export type DetailField = { label: string; value: string; href?: string; links?: DetailLink[] }
@@ -24,8 +83,57 @@ export type ItemDetails = {
   tags?: string[]
   namespace_tags: string[]
   freeform_tags: string[]
-  target?: { hash: string; instance: string }
-  capabilities?: { tags?: boolean; select?: string }
+  target?: { hash: string; instance: string; plugin?: string }
+  capabilities?: {
+    tags?: boolean
+    urls?: boolean
+    title?: boolean
+    delete_file?: boolean
+    delete_item?: boolean
+    delete_plugin?: string
+    file_path?: string
+    select?: string
+  }
+}
+export type UploadStageFile = {
+  index: number
+  path: string
+  name: string
+  relative_path?: string
+  ext?: string
+  size?: number
+  hash?: string
+  supported?: boolean
+  duplicate_in_store?: boolean
+  duplicate_in_selection?: boolean
+  duplicate?: boolean
+  duplicate_checked?: boolean
+}
+export type UploadStageResult = {
+  ok?: boolean
+  path?: string
+  kind?: string
+  plugin?: string
+  instance?: string
+  files?: UploadStageFile[]
+  count?: number
+  duplicate_count?: number
+  duplicate_checked?: boolean
+  duplicate_error?: string
+  skipped_unsupported?: number
+  truncated?: boolean
+}
+export type TagTemplatePreviewItem = {
+  index: number
+  hash?: string
+  instance?: string
+  title?: string
+  before?: string[]
+  after?: string[]
+  added?: string[]
+  removed?: string[]
+  resolved?: string[]
+  unresolved?: string[]
 }
 export type ResultPayload = {
   title?: string
@@ -34,9 +142,11 @@ export type ResultPayload = {
   actions?: RowAction[]
   details?: ItemDetails
   message?: string
+  bulk?: { tags?: boolean; urls?: boolean; delete?: boolean }
 }
 export type JobSnapshot = {
   job_id: string
+  number?: number
   status: string
   command: string
   error: string
@@ -46,6 +156,10 @@ export type JobSnapshot = {
   transfers: JobTransfer[]
   result?: ResultPayload
   logs?: string
+  created?: number
+  updated?: number
+  started?: number | null
+  finished?: number | null
 }
 export type ResultTable = {
   title?: string
@@ -54,6 +168,7 @@ export type ResultTable = {
   actions: RowAction[]
   details?: ItemDetails
   message?: string
+  bulk?: { tags?: boolean; urls?: boolean; delete?: boolean }
 }
 export type QueryField = { key: string; choices: string[] }
 export type PluginInfo = { name: string; label: string; cmdlets: string[]; instances: string[]; query_fields?: QueryField[]; supports_tags?: boolean }
