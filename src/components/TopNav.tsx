@@ -13,6 +13,7 @@ import {
 } from '@mui/material'
 import {
   AddCircleOutline as AddCircleOutlineIcon,
+  Build as BuildIcon,
   Extension as ExtensionIcon,
   ListAlt as ListAltIcon,
   Search as SearchIcon,
@@ -32,6 +33,7 @@ type Props = {
   actionChoices: ActionInfo[]
   onNavChange: (value: string) => void
   onOpenJobs: () => void
+  onOpenTools: () => void
   onOpenPlugins: () => void
   onOpenSettings: () => void
 }
@@ -51,6 +53,7 @@ export default function TopNav({
   actionChoices,
   onNavChange,
   onOpenJobs,
+  onOpenTools,
   onOpenPlugins,
   onOpenSettings,
 }: Props) {
@@ -118,6 +121,13 @@ export default function TopNav({
               {activeJobCount ? <CircularProgress size={18} color="inherit" /> : <ListAltIcon />}
             </Badge>
           </IconButton>
+        </Tooltip>
+        <Tooltip title="Plugin tools">
+          <span>
+            <IconButton onClick={onOpenTools} color="inherit" disabled={!online}>
+              <BuildIcon />
+            </IconButton>
+          </span>
         </Tooltip>
         <Tooltip title="Plugin settings">
           <span>

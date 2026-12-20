@@ -32,6 +32,7 @@ import WorkbenchCard from '../components/WorkbenchCard'
 import JobsDialog from '../components/JobsDialog'
 import PluginsDialog from '../components/PluginsDialog'
 import SettingsDialog from '../components/SettingsDialog'
+import ToolsDialog from '../components/ToolsDialog'
 import {
   STORAGE_TOKEN_KEY,
   STORAGE_URL_KEY,
@@ -48,6 +49,7 @@ import type {
   CommandInfo,
   JobSnapshot,
   PluginInfo,
+  UploadTargetField,
   Probe,
   ResultTable,
   TagTemplatePreviewItem,
@@ -69,6 +71,7 @@ export default function MedeiaPage() {
   const [versions, setVersions] = useState<Record<string, string>>({})
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [pluginsOpen, setPluginsOpen] = useState(false)
+  const [toolsOpen, setToolsOpen] = useState(false)
   const [instance, setInstance] = useState('*')
   const [plugins, setPlugins] = useState<PluginInfo[]>([])
   const [actions, setActions] = useState<ActionInfo[]>([])
@@ -97,6 +100,9 @@ export default function MedeiaPage() {
   const [stagingUpload, setStagingUpload] = useState(false)
   const [uploadingSelected, setUploadingSelected] = useState(false)
   const [uploadTags, setUploadTags] = useState('')
+  const [uploadTargetFields, setUploadTargetFields] = useState<UploadTargetField[]>([])
+  const [uploadTargetValues, setUploadTargetValues] = useState<Record<string, string>>({})
+  const [uploadTargetsLoading, setUploadTargetsLoading] = useState(false)
   const [submissionNotice, setSubmissionNotice] = useState('')
   const [command, setCommand] = useState('')
   const [table, setTable] = useState<ResultTable | null>(null)
@@ -209,6 +215,49 @@ export default function MedeiaPage() {
   const stagedSelectedCount = stagedSelectable.filter((item) => stagedSelected.has(Number(item.index))).length
   const allStagedSelected = stagedSelectable.length > 0 && stagedSelectedCount === stagedSelectable.length
   const someStagedSelected = stagedSelectedCount > 0 && !allStagedSelected
+
+  useEffect(() => {
+    if (action !== 'add' || !online || !plugin) {
+      setUploadTargetFields([])
+      setUploadTargetValues({})
+      setUploadTargetsLoading(false)
+      return
+    }
+    const controller = new AbortController()
+    let cancelled = false
+    setUploadTargetsLoading(true)
+    const params = new URLSearchParams({ plugin, instance: instance === '*' ? '' : instance })
+    fetch(`${apiUrl.replace(/\/+$/, '')}/upload/fields?${params.toString()}`, {
+      headers: authHeaders(token),
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        const data = await response.json().catch(() => ({}))
+        if (!response.ok || data.ok === false) throw new Error(data.error || 'Could not load upload destination fields.')
+        const fields: UploadTargetField[] = Array.isArray(data.fields) ? data.fields : []
+        if (cancelled) return
+        setUploadTargetFields(fields)
+        setUploadTargetValues((prev) => {
+          const next: Record<string, string> = {}
+          for (const field of fields) {
+            next[field.key] = prev[field.key] ?? (field.default === undefined || field.default === null ? '' : String(field.default))
+          }
+          return next
+        })
+      })
+      .catch((err) => {
+        if (cancelled || (err instanceof DOMException && err.name === 'AbortError')) return
+        setUploadTargetFields([])
+        setUploadTargetValues({})
+      })
+      .finally(() => {
+        if (!cancelled) setUploadTargetsLoading(false)
+      })
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
+  }, [action, plugin, instance, online, apiUrl, token])
 
   async function refresh(base = apiUrl, tokenOverride = token) {
     const response = await fetch(`${base.replace(/\/+$/, '')}/status`, {
@@ -325,6 +374,12 @@ export default function MedeiaPage() {
   function instancesFor(name: string) {
     return plugins.find((item) => item.name === name)?.instances || []
   }
+
+  function isUploadPlugin(item: PluginInfo) {
+    return item.supports_upload ?? (item.cmdlets || []).includes('add-file')
+  }
+
+  const uploadPlugins = plugins.filter(isUploadPlugin)
 
   function pluginSupportsAllFilesToggle(name: string) {
     const fields = plugins.find((item) => item.name === name)?.query_fields || []
@@ -457,8 +512,12 @@ export default function MedeiaPage() {
       return url.trim() ? `probe ${quoted(url)}` : ''
     }
     if (action === 'add') {
+      const targetQuery = Object.entries(uploadTargetValues)
+        .filter(([key, value]) => key.trim() && String(value || '').trim())
+        .map(([key, value]) => `${key}:${String(value).trim()}`)
+        .join(',')
       return uploadPath.trim()
-        ? `file -add ${quoted(uploadPath)} -plugin ${plugin || 'hydrusnetwork'}${targetInstanceArg}`
+        ? `file -add ${quoted(uploadPath)} -plugin ${plugin || 'hydrusnetwork'}${targetInstanceArg}${targetQuery ? ` -query ${quoted(targetQuery)}` : ''}`
         : ''
     }
     return `file -download -url ${quoted(url)} | file -add -plugin ${plugin || 'hydrusnetwork'}${targetInstanceArg}`
@@ -611,6 +670,7 @@ export default function MedeiaPage() {
         paths,
         plugin: uploadStage.plugin || plugin || 'hydrusnetwork',
         instance: uploadStage.instance ?? (instance === '*' ? '' : instance),
+        targets: uploadTargetValues,
         tags,
       }, token)
       registerJob(data as JobSnapshot)
@@ -809,6 +869,10 @@ export default function MedeiaPage() {
         tags,
       }, token)
       registerJob(start as JobSnapshot)
+      const destination = `${pipePlugin || 'plugin'}${pipeInstance ? ` / ${pipeInstance}` : ''}`
+      setSubmissionNotice(`Submitted ${selectedIndices.length} item(s) → ${destination}. Track progress at the bottom of the page.`)
+      setSelectedRows(new Set())
+      setPipeTags('')
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -949,11 +1013,12 @@ export default function MedeiaPage() {
 
   async function runCommand() {
     const finalCommand = command || builtCommand()
-    setBusy('run')
+    const isSearch = action === 'search' || /^file\s+-search\b/i.test(finalCommand)
+    const directSearch = isSearch && !finalCommand.includes('|')
+    setBusy(directSearch ? 'search' : 'run')
     setError('')
     try {
-      const isSearch = action === 'search' || /^file\s+-search\b/i.test(finalCommand)
-      if (isSearch && !finalCommand.includes('|')) {
+      if (directSearch) {
         const data = await postApi(apiUrl, '/search', { command: finalCommand }, token)
         setTable(resultTable(data))
         return
@@ -1086,8 +1151,18 @@ export default function MedeiaPage() {
     }
     setPage('workbench')
     setAction(value)
-    if (value === 'add' && instance === '*') {
-      setInstance(instancesFor(plugin)[0] || '')
+    if (value === 'add') {
+      const current = plugins.find((item) => item.name === plugin)
+      if (!current || !isUploadPlugin(current)) {
+        const preferred = uploadPlugins.find((item) => item.name === 'hydrusnetwork') || uploadPlugins[0]
+        if (preferred) {
+          setPlugin(preferred.name)
+          setInstance(preferred.instances?.[0] || '')
+          setQuerySpecials({})
+        }
+      } else if (instance === '*') {
+        setInstance(instancesFor(plugin)[0] || '')
+      }
     }
     if (value !== 'add') {
       setUploadStage(null)
@@ -1149,6 +1224,7 @@ export default function MedeiaPage() {
         actionChoices={actionChoices}
         onNavChange={handleNavChange}
         onOpenJobs={openJobs}
+        onOpenTools={() => setToolsOpen(true)}
         onOpenPlugins={() => setPluginsOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
       />
@@ -1170,7 +1246,9 @@ export default function MedeiaPage() {
           pickingPath={pickingPath}
           pickUploadPath={pickUploadPath}
           online={online}
-          plugins={plugins}
+          busy={busy}
+          stagingUpload={stagingUpload}
+          plugins={action === 'add' ? uploadPlugins : plugins}
           plugin={plugin}
           instance={instance}
           querySpecials={querySpecials}
@@ -1181,6 +1259,11 @@ export default function MedeiaPage() {
           composedSearchQuery={composedSearchQuery}
           runCommand={runCommand}
           runProbe={runProbe}
+          stageUpload={stageUpload}
+          uploadTargetFields={uploadTargetFields}
+          uploadTargetValues={uploadTargetValues}
+          setUploadTargetValues={setUploadTargetValues}
+          uploadTargetsLoading={uploadTargetsLoading}
           chooseScope={chooseScope}
           onDetectUrlProbe={(value) => {
             setAction('probe')
@@ -1257,6 +1340,7 @@ export default function MedeiaPage() {
               job={job}
               online={online}
               busy={busy}
+              searching={busy === 'search'}
               navigateHistory={navigateHistory}
             />
 
@@ -1474,6 +1558,13 @@ export default function MedeiaPage() {
         onConnect={connectToApi}
         onUpdateToken={updateServerToken}
         onStop={stopApi}
+      />
+      <ToolsDialog
+        open={toolsOpen}
+        onClose={() => setToolsOpen(false)}
+        apiUrl={apiUrl}
+        token={token}
+        online={online}
       />
       <PluginsDialog
         open={pluginsOpen}

@@ -1,17 +1,24 @@
 import {
   Alert,
+  Autocomplete,
   Box,
   Button,
   Card,
   CardContent,
+  CircularProgress,
   MenuItem,
   Paper,
   Stack,
   TextField,
   Typography,
 } from '@mui/material'
+import {
+  AddCircleOutline as AddCircleOutlineIcon,
+  Search as SearchIcon,
+  Tune as TuneIcon,
+} from '@mui/icons-material'
 import WorkbenchScopeSelector from './WorkbenchScopeSelector'
-import type { PluginInfo, QueryField } from '../types'
+import type { PluginInfo, QueryField, UploadTargetField } from '../types'
 
 type Props = {
   action: string
@@ -23,6 +30,8 @@ type Props = {
   pickingPath: boolean
   pickUploadPath: (kind: 'file' | 'folder') => void | Promise<void>
   online: boolean
+  busy: string
+  stagingUpload: boolean
   plugins: PluginInfo[]
   plugin: string
   instance: string
@@ -34,6 +43,11 @@ type Props = {
   composedSearchQuery: () => string
   runCommand: () => void | Promise<void>
   runProbe: (value?: string) => void | Promise<void>
+  stageUpload: () => void | Promise<void>
+  uploadTargetFields: UploadTargetField[]
+  uploadTargetValues: Record<string, string>
+  setUploadTargetValues: React.Dispatch<React.SetStateAction<Record<string, string>>>
+  uploadTargetsLoading: boolean
   chooseScope: (plugin: string, instance?: string) => void
   onDetectUrlProbe: (value: string) => void
 }
@@ -48,6 +62,8 @@ export default function WorkbenchCard({
   pickingPath,
   pickUploadPath,
   online,
+  busy,
+  stagingUpload,
   plugins,
   plugin,
   instance,
@@ -59,6 +75,11 @@ export default function WorkbenchCard({
   composedSearchQuery,
   runCommand,
   runProbe,
+  stageUpload,
+  uploadTargetFields,
+  uploadTargetValues,
+  setUploadTargetValues,
+  uploadTargetsLoading,
   chooseScope,
   onDetectUrlProbe,
 }: Props) {
@@ -138,7 +159,100 @@ export default function WorkbenchCard({
               }))}
             />
           ) : null}
+          <Button
+            variant="contained"
+            startIcon={
+              busy === 'search' && action === 'search'
+                ? <CircularProgress size={16} color="inherit" />
+                : action === 'search'
+                  ? <SearchIcon />
+                  : action === 'probe'
+                    ? <TuneIcon />
+                    : <AddCircleOutlineIcon />
+            }
+            onClick={() => {
+              if (action === 'probe') void runProbe()
+              else if (action === 'add') void stageUpload()
+              else void runCommand()
+            }}
+            disabled={
+              !online
+              || busy === 'run'
+              || busy === 'search'
+              || busy === 'probe'
+              || stagingUpload
+              || (action === 'add' && (uploadTargetsLoading || uploadTargetFields.some((field) => field.required && !(uploadTargetValues[field.key] || '').trim())))
+              || (action === 'search'
+                ? !composedSearchQuery()
+                : action === 'probe'
+                  ? !url.trim()
+                  : action === 'add'
+                    ? !uploadPath.trim()
+                    : true)
+            }
+            sx={{ minHeight: 40, minWidth: 110, whiteSpace: 'nowrap', flexShrink: 0, alignSelf: { xs: 'stretch', md: 'center' } }}
+          >
+            {action === 'probe'
+              ? (busy === 'probe' ? 'Probing…' : 'Probe')
+              : action === 'add'
+                ? (stagingUpload ? 'Staging…' : 'Stage')
+                : (busy === 'search' ? 'Searching…' : busy === 'run' ? 'Running…' : 'Search')}
+          </Button>
         </Stack>
+
+        {action === 'add' && (uploadTargetFields.length || uploadTargetsLoading) ? (
+          <Paper variant="outlined" sx={{ mt: 1, p: 1.25 }}>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
+              Upload destination{selectedPlugin?.label || selectedPlugin?.name ? ` — ${selectedPlugin?.label || selectedPlugin?.name}` : ''}{instance ? ` / ${instance}` : ''}
+            </Typography>
+            {uploadTargetsLoading && !uploadTargetFields.length ? (
+              <Typography variant="body2" color="text.secondary">Loading destination fields…</Typography>
+            ) : (
+              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1.5 }}>
+                {uploadTargetFields.map((field) => {
+                  const label = `${field.label || field.key}${field.required ? ' *' : ''}`
+                  const value = uploadTargetValues[field.key] || ''
+                  const update = (next: string) => setUploadTargetValues((prev) => ({ ...prev, [field.key]: next }))
+                  if (field.choices?.length) {
+                    return (
+                      <Autocomplete
+                        key={field.key}
+                        freeSolo
+                        options={field.choices}
+                        value={value}
+                        inputValue={value}
+                        onChange={(_, next) => update(String(next || ''))}
+                        onInputChange={(_, next) => update(next)}
+                        renderInput={(params) => (
+                          <TextField
+                            {...params}
+                            size="small"
+                            label={label}
+                            placeholder={field.placeholder || ''}
+                            helperText={field.help || undefined}
+                            required={field.required}
+                          />
+                        )}
+                      />
+                    )
+                  }
+                  return (
+                    <TextField
+                      key={field.key}
+                      size="small"
+                      label={label}
+                      placeholder={field.placeholder || ''}
+                      value={value}
+                      onChange={(event) => update(event.target.value)}
+                      helperText={field.help || undefined}
+                      required={field.required}
+                    />
+                  )
+                })}
+              </Box>
+            )}
+          </Paper>
+        ) : null}
 
         {action === 'search' && /^https?:\/\//i.test(query.trim()) ? (
           <Alert

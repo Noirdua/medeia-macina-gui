@@ -1,7 +1,9 @@
 import {
   Alert,
   Box,
+  CircularProgress,
   IconButton,
+  LinearProgress,
   Stack,
   Tooltip,
   Typography,
@@ -17,10 +19,11 @@ type Props = {
   job: JobSnapshot | null
   online: boolean
   busy: string
+  searching: boolean
   navigateHistory: (direction: 'previous' | 'next') => void | Promise<void>
 }
 
-export default function ResultsCardHeader({ table, job, online, busy, navigateHistory }: Props) {
+export default function ResultsCardHeader({ table, job, online, busy, searching, navigateHistory }: Props) {
   return (
     <>
             <Stack direction="row" spacing={1} sx={{ justifyContent: 'space-between', alignItems: 'center', mb: table || job ? 1.5 : 0 }}>
@@ -32,6 +35,12 @@ export default function ResultsCardHeader({ table, job, online, busy, navigateHi
                   </Typography>
                 ) : null}
               </Typography>
+              {searching ? (
+                <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mr: 'auto', ml: 2 }}>
+                  <CircularProgress size={16} />
+                  <Typography variant="body2" color="text.secondary">Searching…</Typography>
+                </Stack>
+              ) : null}
               <Stack direction="row" spacing={0.5}>
                 <Tooltip title="Previous result">
                   <span><IconButton size="small" onClick={() => void navigateHistory('previous')} disabled={!online || busy === 'history'}><ChevronLeftIcon /></IconButton></span>
@@ -41,8 +50,19 @@ export default function ResultsCardHeader({ table, job, online, busy, navigateHi
                 </Tooltip>
               </Stack>
             </Stack>
+            {searching ? <LinearProgress sx={{ mb: 1.5, borderRadius: 1 }} /> : null}
 
-            {!table && !job ? (
+            {!table && !job && searching ? (
+              <Box sx={{ py: 5, textAlign: 'center' }}>
+                <CircularProgress size={28} sx={{ mb: 1 }} />
+                <Typography variant="body1" sx={{ mb: 0.5 }}>Searching…</Typography>
+                <Typography variant="body2" color="text.secondary">
+                  Waiting for the plugin to return results.
+                </Typography>
+              </Box>
+            ) : null}
+
+            {!table && !job && !searching ? (
               <Box sx={{ py: 5, textAlign: 'center' }}>
                 <Typography variant="body1" sx={{ mb: 0.5 }}>Ready when you are</Typography>
                 <Typography variant="body2" color="text.secondary">

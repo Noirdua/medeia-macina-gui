@@ -207,7 +207,7 @@ export type ResultTable = {
   bulk?: { tags?: boolean; urls?: boolean; delete?: boolean }
 }
 export type QueryField = { key: string; choices: string[] }
-export type PluginInfo = { name: string; label: string; cmdlets: string[]; instances: string[]; query_fields?: QueryField[]; supports_tags?: boolean }
+export type PluginInfo = { name: string; label: string; cmdlets: string[]; instances: string[]; query_fields?: QueryField[]; supports_tags?: boolean; supports_upload?: boolean }
 export type ActionInfo = { id: string; flag: string; label: string; needs: string[] }
 export type CommandArg = {
   name: string
@@ -275,4 +275,41 @@ export type CommandInfo = {
   aliases: string[]
   args: CommandArg[]
   examples: string[]
+}
+
+export type PluginToolField = {
+  key: string
+  label: string
+  type: string
+  required: boolean
+  placeholder: string
+  help: string
+  default?: unknown
+  choices?: string[]
+}
+
+export type PluginTool = {
+  plugin: string
+  plugin_label: string
+  id: string
+  label: string
+  description: string
+  submit_label: string
+  fields: PluginToolField[]
+  history?: boolean
+  history_entries?: Array<Record<string, unknown>>
+  hosters?: string[]
+}
+
+export type PluginToolData = Record<string, unknown>
+
+export type UploadTargetField = {
+  key: string
+  label: string
+  type: string
+  required: boolean
+  placeholder: string
+  help: string
+  default?: unknown
+  choices?: string[]
 }
