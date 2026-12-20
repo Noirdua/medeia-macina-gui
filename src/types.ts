@@ -95,6 +95,40 @@ export type ItemDetails = {
     select?: string
   }
 }
+export type UrlStageMatch = {
+  title?: string
+  store?: string
+  instance?: string
+  hash?: string
+  ext?: string
+  size?: number
+  url?: string
+  plugin?: string
+}
+export type UrlStageEntry = {
+  index: number
+  url: string
+  kind?: string
+  tool?: string
+  label?: string
+  ext?: string
+  format?: string
+  duplicate?: boolean
+  duplicate_checked?: boolean
+  available?: boolean | null
+  status_code?: number | null
+  check_error?: string
+  matches?: UrlStageMatch[]
+}
+export type UrlStageResult = {
+  ok?: boolean
+  urls?: UrlStageEntry[]
+  count?: number
+  duplicate_count?: number
+  duplicate_checked?: boolean
+  duplicate_summary?: string
+  duplicate_error?: string
+}
 export type UploadStageFile = {
   index: number
   path: string
@@ -142,6 +176,7 @@ export type ResultPayload = {
   actions?: RowAction[]
   details?: ItemDetails
   message?: string
+  total?: number
   bulk?: { tags?: boolean; urls?: boolean; delete?: boolean }
 }
 export type JobSnapshot = {
@@ -168,6 +203,7 @@ export type ResultTable = {
   actions: RowAction[]
   details?: ItemDetails
   message?: string
+  total?: number
   bulk?: { tags?: boolean; urls?: boolean; delete?: boolean }
 }
 export type QueryField = { key: string; choices: string[] }

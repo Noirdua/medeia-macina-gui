@@ -36,6 +36,49 @@ export function isLocalPath(value: string): boolean {
   return /^[A-Za-z]:[\\/]/.test(text) || text.startsWith('\\\\') || (text.startsWith('/') && !text.startsWith('//'))
 }
 
+
+export const MPV_MEDIA_EXTENSIONS = [
+  'mp4', 'm4v', 'webm', 'mkv', 'mov', 'avi', 'flv', 'wmv', 'mpg', 'mpeg', 'ts', 'm2ts', '3gp', 'ogv', 'm3u8', 'mpd',
+  'm3u', 'pls', 'mp3', 'm4a', 'aac', 'flac', 'ogg', 'oga', 'opus', 'wav', 'wma', 'aiff', 'ape', 'mka',
+]
+const MPV_MEDIA_EXT_SET = new Set(MPV_MEDIA_EXTENSIONS)
+
+export function isMpvPlayablePath(value: string): boolean {
+  const text = String(value || '').trim()
+  if (!isLocalPath(text)) return false
+  const clean = text.split(/[?#]/, 1)[0]
+  const match = /\.([A-Za-z0-9]{2,5})$/.exec(clean)
+  return Boolean(match && MPV_MEDIA_EXT_SET.has(match[1].toLowerCase()))
+}
+
+export function isMpvPlayableUrl(value: string, mime?: string, ext?: string): boolean {
+  const text = String(value || '').trim()
+  if (!/^https?:\/\//i.test(text)) return false
+  const mimeText = String(mime || '').trim().toLowerCase()
+  if (mimeText) {
+    if (mimeText.startsWith('audio/') || mimeText.startsWith('video/')) return true
+    const hintExt = String(ext || '').trim().toLowerCase().replace(/^\./, '')
+    if (hintExt && MPV_MEDIA_EXT_SET.has(hintExt)) return true
+    return false
+  }
+  const extHint = String(ext || '').trim().toLowerCase().replace(/^\./, '')
+  if (extHint && MPV_MEDIA_EXT_SET.has(extHint)) return true
+  try {
+    const parsed = new URL(text)
+    const path = parsed.pathname || ''
+    const match = /\.([A-Za-z0-9]{2,5})$/.exec(path)
+    if (match && MPV_MEDIA_EXT_SET.has(match[1].toLowerCase())) return true
+    if (/\/get_files\/file$/i.test(path)) return true
+  } catch {
+    return false
+  }
+  return false
+}
+
+export function isMpvPlayableTarget(value: string, mime?: string, ext?: string): boolean {
+  return isMpvPlayablePath(value) || isMpvPlayableUrl(value, mime, ext)
+}
+
 export function fileViewUrl(base: string, token: string, path: string): string {
   const params = new URLSearchParams({ path })
   if (token) params.set('token', token)
@@ -50,6 +93,7 @@ export function resultTable(data: ResultPayload): ResultTable {
     actions: data.actions || [],
     details: data.details,
     message: data.message,
+    total: data.total,
     bulk: data.bulk,
   }
 }

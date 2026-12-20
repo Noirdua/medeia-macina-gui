@@ -1,0 +1,138 @@
+import { useEffect, useRef, useState } from 'react'
+import { authHeaders, resultTable } from '../lib/api'
+import type { JobSnapshot, ResultPayload } from '../types'
+
+type Options = {
+  online: boolean
+  apiUrl: string
+  token: string
+  onCompletedResult: (result: ResultPayload) => void
+  onFailed: (message: string) => void
+}
+
+export default function useJobs({ online, apiUrl, token, onCompletedResult, onFailed }: Options) {
+  const [job, setJob] = useState<JobSnapshot | null>(null)
+  const [jobs, setJobs] = useState<JobSnapshot[]>([])
+  const [jobsOpen, setJobsOpen] = useState(false)
+  const [selectedJobId, setSelectedJobId] = useState('')
+  const [jobDetail, setJobDetail] = useState<JobSnapshot | null>(null)
+  const latestJobIdRef = useRef('')
+  const lastHandledJobRef = useRef('')
+  const selectedJobIdRef = useRef('')
+  const jobsOpenRef = useRef(false)
+  const completedRef = useRef(onCompletedResult)
+  const failedRef = useRef(onFailed)
+  completedRef.current = onCompletedResult
+  failedRef.current = onFailed
+
+  function registerJob(start: JobSnapshot) {
+    const jobId = start.job_id
+    if (!jobId) return
+    latestJobIdRef.current = jobId
+    selectedJobIdRef.current = jobId
+    setSelectedJobId(jobId)
+    setJob(start)
+    setJobDetail(start)
+    setJobs((prev) => [start, ...prev.filter((item) => item.job_id !== jobId)])
+  }
+
+  async function loadJobDetail(jobId: string) {
+    setSelectedJobId(jobId)
+    selectedJobIdRef.current = jobId
+    try {
+      const response = await fetch(`${apiUrl.replace(/\/+$/, '')}/job/${jobId}`, {
+        headers: authHeaders(token),
+      })
+      if (response.ok) {
+        setJobDetail(await response.json() as JobSnapshot)
+      }
+    } catch {
+      // keep previous detail; polling will retry
+    }
+  }
+
+  function openJobs() {
+    setJobsOpen(true)
+    jobsOpenRef.current = true
+    const target = selectedJobIdRef.current || latestJobIdRef.current || jobs[0]?.job_id || ''
+    if (target) void loadJobDetail(target)
+  }
+
+  function closeJobs() {
+    setJobsOpen(false)
+    jobsOpenRef.current = false
+  }
+
+  useEffect(() => {
+    if (!online) return
+    let cancelled = false
+    const base = apiUrl.replace(/\/+$/, '')
+    async function pollJobs() {
+      try {
+        const response = await fetch(`${base}/jobs`, { headers: authHeaders(token) })
+        if (!response.ok) return
+        const data = await response.json().catch(() => ({}))
+        if (cancelled || !Array.isArray(data.jobs)) return
+        const list: JobSnapshot[] = data.jobs
+        setJobs((prev) => {
+          const previous = new Map(prev.map((item) => [item.job_id, item]))
+          return list.map((item) => ({ ...(previous.get(item.job_id) || {}), ...item }))
+        })
+        const latestId = latestJobIdRef.current
+        const latest = list.find((item) => item.job_id === latestId)
+        if (latest && latest.status !== 'completed' && latest.status !== 'failed') {
+          setJob((prev) => (prev && prev.job_id === latestId ? { ...prev, ...latest } : latest))
+        }
+        if (latest && (latest.status === 'completed' || latest.status === 'failed')) {
+          const key = `${latestId}:${latest.status}:${latest.updated || ''}`
+          if (lastHandledJobRef.current !== key) {
+            lastHandledJobRef.current = key
+            const detailResponse = await fetch(`${base}/job/${latestId}`, { headers: authHeaders(token) })
+            if (detailResponse.ok && !cancelled) {
+              const detail = await detailResponse.json().catch(() => ({})) as JobSnapshot
+              setJob(detail)
+              if (selectedJobIdRef.current === latestId || !selectedJobIdRef.current) setJobDetail(detail)
+              if (detail.status === 'completed' && detail.result) {
+                completedRef.current(detail.result)
+              }
+              if (detail.status === 'failed') {
+                const prefix = detail.number ? `Job #${detail.number}: ` : ''
+                failedRef.current(`${prefix}${detail.error || detail.result?.title || 'Pipeline failed'}`)
+              }
+            }
+          }
+        }
+        const selectedId = selectedJobIdRef.current
+        if (jobsOpenRef.current && selectedId) {
+          const detailResponse = await fetch(`${base}/job/${selectedId}`, { headers: authHeaders(token) })
+          if (detailResponse.ok && !cancelled) {
+            setJobDetail(await detailResponse.json().catch(() => ({})) as JobSnapshot)
+          }
+        }
+      } catch {
+        // polling is best-effort; next interval retries
+      }
+    }
+    void pollJobs()
+    const timer = window.setInterval(() => void pollJobs(), 900)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [online, apiUrl, token])
+
+  return {
+    job,
+    setJob,
+    jobs,
+    setJobs,
+    jobsOpen,
+    selectedJobId,
+    jobDetail,
+    setJobDetail,
+    registerJob,
+    loadJobDetail,
+    openJobs,
+    closeJobs,
+  }
+}
