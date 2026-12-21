@@ -1,5 +1,6 @@
 import React from 'react'
 import {
+  Autocomplete,
   Box,
   Button,
   Chip,
@@ -16,7 +17,7 @@ import {
 import { MenuBook as MenuBookIcon, PlayArrow as PlayArrowIcon } from '@mui/icons-material'
 import MpvMediaLink, { type PlaybackMeta } from './MpvMediaLink'
 import { isLocalPath } from '../lib/api'
-import type { ItemDetails, PluginInfo, ResultTable } from '../types'
+import type { ItemDetails, PluginInfo, ResultTable, UploadTargetField } from '../types'
 
 type Props = {
   table: ResultTable & { details: ItemDetails }
@@ -29,6 +30,8 @@ type Props = {
   apiUrl: string
   token: string
   online: boolean
+  mpvAvailable: boolean
+  bookReaderAvailable: boolean
   busy: string
   playInMpv: (path: string, meta?: PlaybackMeta) => void | Promise<void>
   tagEditable: boolean
@@ -69,6 +72,10 @@ type Props = {
   pipeTagsAllowed: boolean
   pipeTags: string
   setPipeTags: React.Dispatch<React.SetStateAction<string>>
+  pipeTargetFields: UploadTargetField[]
+  pipeTargetValues: Record<string, string>
+  setPipeTargetValues: React.Dispatch<React.SetStateAction<Record<string, string>>>
+  pipeTargetsLoading: boolean
   copyCurrentItem: () => void | Promise<void>
 }
 
@@ -83,6 +90,8 @@ export default function ItemDetailsPanel({
   apiUrl,
   token,
   online,
+  mpvAvailable,
+  bookReaderAvailable,
   busy,
   playInMpv,
   tagEditable,
@@ -123,8 +132,15 @@ export default function ItemDetailsPanel({
   pipeTagsAllowed,
   pipeTags,
   setPipeTags,
+  pipeTargetFields,
+  pipeTargetValues,
+  setPipeTargetValues,
+  pipeTargetsLoading,
   copyCurrentItem,
 }: Props) {
+  const missingRequiredTarget = pipeTargetFields.find(
+    (field) => field.required && !String(pipeTargetValues[field.key] || '').trim(),
+  )
   const copyTargetHash = String(table.details?.target?.hash || '').trim()
   const copyTargetInstance = String(table.details?.target?.instance || '').trim()
   const copyPath = String(
@@ -140,9 +156,9 @@ export default function ItemDetailsPanel({
         <Typography variant="h6" sx={{ fontWeight: 700, lineHeight: 1.3 }}>
           {detailTitle}
         </Typography>
-        {detailPlayableTarget || detailBookTarget ? (
+        {(mpvAvailable && detailPlayableTarget) || (bookReaderAvailable && detailBookTarget) ? (
           <Stack direction="row" spacing={0.5}>
-            {detailPlayableTarget ? (
+            {mpvAvailable && detailPlayableTarget ? (
               <Tooltip title="Play in mpv">
                 <span>
                   <IconButton
@@ -156,7 +172,7 @@ export default function ItemDetailsPanel({
                 </span>
               </Tooltip>
             ) : null}
-            {detailBookTarget ? (
+            {bookReaderAvailable && detailBookTarget ? (
               <Tooltip title="Open in ebook reader">
                 <span>
                   <IconButton
@@ -206,7 +222,7 @@ export default function ItemDetailsPanel({
                     <Link key={link.href} href={link.href} target="_blank" rel="noreferrer" sx={{ display: 'block', wordBreak: 'break-all' }}>{link.label}</Link>
                   )) : field.href ? (
                     <Link href={field.href} target="_blank" rel="noreferrer" sx={{ wordBreak: 'break-all' }}>{field.value}</Link>
-                  ) : field.label === 'Path' && detailBookTarget ? (
+                  ) : field.label === 'Path' && bookReaderAvailable && detailBookTarget ? (
                     <Tooltip title="Open in ebook reader">
                       <Link
                         component="button"
@@ -224,6 +240,7 @@ export default function ItemDetailsPanel({
                       apiUrl={apiUrl}
                       token={token}
                       online={online}
+                      available={mpvAvailable}
                       busy={busy === 'mpv'}
                       onPlay={(target, meta) => void playInMpv(target, meta)}
                     />
@@ -233,6 +250,7 @@ export default function ItemDetailsPanel({
                       apiUrl={apiUrl}
                       token={token}
                       online={online}
+                      available={mpvAvailable}
                       busy={busy === 'mpv'}
                       onPlay={(target, meta) => void playInMpv(target, meta)}
                     />
@@ -358,13 +376,69 @@ export default function ItemDetailsPanel({
                 !online
                 || busy === 'run'
                 || !pipePlugin
+                || pipeTargetsLoading
                 || (pipeInstances.length > 0 && !pipeInstance.trim())
+                || Boolean(missingRequiredTarget)
               }
               onClick={() => void copyCurrentItem()}
             >
               {busy === 'run' ? 'Copying…' : 'Add to instance'}
             </Button>
           </Stack>
+          {pipeTargetsLoading && !pipeTargetFields.length ? (
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.25 }}>
+              Loading destination options…
+            </Typography>
+          ) : null}
+          {pipeTargetFields.length ? (
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1.5, mt: 1.5 }}>
+              {pipeTargetFields.map((field) => {
+                const label = `${field.label || field.key}${field.required ? ' *' : ''}`
+                const value = pipeTargetValues[field.key] || ''
+                const update = (next: string) => setPipeTargetValues((prev) => ({ ...prev, [field.key]: next }))
+                if (field.choices?.length) {
+                  return (
+                    <Autocomplete
+                      key={field.key}
+                      freeSolo
+                      options={field.choices}
+                      value={value}
+                      inputValue={value}
+                      onChange={(_, next) => update(String(next || ''))}
+                      onInputChange={(_, next) => update(next)}
+                      renderInput={(params) => (
+                        <TextField
+                          {...params}
+                          size="small"
+                          label={label}
+                          placeholder={field.placeholder || ''}
+                          helperText={field.help || undefined}
+                          required={field.required}
+                        />
+                      )}
+                    />
+                  )
+                }
+                return (
+                  <TextField
+                    key={field.key}
+                    size="small"
+                    label={label}
+                    placeholder={field.placeholder || ''}
+                    value={value}
+                    onChange={(event) => update(event.target.value)}
+                    helperText={field.help || undefined}
+                    required={field.required}
+                  />
+                )
+              })}
+            </Box>
+          ) : null}
+          {missingRequiredTarget ? (
+            <Typography variant="caption" color="warning.main" sx={{ display: 'block', mt: 1 }}>
+              {missingRequiredTarget.label || missingRequiredTarget.key} is required for {pipePlugin}{pipeInstance ? ` / ${pipeInstance}` : ''}.
+            </Typography>
+          ) : null}
           {pipeTagsAllowed ? (
             <TextField
               size="small"

@@ -178,6 +178,7 @@ export type ResultPayload = {
   message?: string
   total?: number
   bulk?: { tags?: boolean; urls?: boolean; delete?: boolean }
+  row_sources?: { plugin?: string; instance?: string }[]
 }
 export type JobSnapshot = {
   job_id: string
@@ -205,9 +206,10 @@ export type ResultTable = {
   message?: string
   total?: number
   bulk?: { tags?: boolean; urls?: boolean; delete?: boolean }
+  row_sources?: { plugin?: string; instance?: string }[]
 }
 export type QueryField = { key: string; choices: string[] }
-export type PluginInfo = { name: string; label: string; cmdlets: string[]; instances: string[]; query_fields?: QueryField[]; supports_tags?: boolean; supports_upload?: boolean; supports_search?: boolean; configured?: boolean }
+export type PluginInfo = { name: string; label: string; cmdlets: string[]; instances: string[]; query_fields?: QueryField[]; supports_tags?: boolean; supports_upload?: boolean; supports_search?: boolean; configured?: boolean; available?: boolean }
 export type ActionInfo = { id: string; flag: string; label: string; needs: string[] }
 export type CommandArg = {
   name: string

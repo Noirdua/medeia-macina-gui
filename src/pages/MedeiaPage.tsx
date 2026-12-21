@@ -110,6 +110,9 @@ export default function MedeiaPage() {
   const [probeTargetFields, setProbeTargetFields] = useState<UploadTargetField[]>([])
   const [probeTargetValues, setProbeTargetValues] = useState<Record<string, string>>({})
   const [probeTargetsLoading, setProbeTargetsLoading] = useState(false)
+  const [pipeTargetFields, setPipeTargetFields] = useState<UploadTargetField[]>([])
+  const [pipeTargetValues, setPipeTargetValues] = useState<Record<string, string>>({})
+  const [pipeTargetsLoading, setPipeTargetsLoading] = useState(false)
   const [submissionNotice, setSubmissionNotice] = useState('')
   const [command, setCommand] = useState('')
   const [table, setTable] = useState<ResultTable | null>(null)
@@ -311,6 +314,49 @@ export default function MedeiaPage() {
   }, [probe, probePlugin, probeInstance, online, apiUrl, token])
 
   useEffect(() => {
+    if (!online || !pipePlugin) {
+      setPipeTargetFields([])
+      setPipeTargetValues({})
+      setPipeTargetsLoading(false)
+      return
+    }
+    const controller = new AbortController()
+    let cancelled = false
+    setPipeTargetsLoading(true)
+    const params = new URLSearchParams({ plugin: pipePlugin, instance: pipeInstance || '' })
+    fetch(`${apiUrl.replace(/\/+$/, '')}/upload/fields?${params.toString()}`, {
+      headers: authHeaders(token),
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        const data = await response.json().catch(() => ({}))
+        if (!response.ok || data.ok === false) throw new Error(data.error || 'Could not load destination fields.')
+        const fields: UploadTargetField[] = Array.isArray(data.fields) ? data.fields : []
+        if (cancelled) return
+        setPipeTargetFields(fields)
+        setPipeTargetValues((prev) => {
+          const next: Record<string, string> = {}
+          for (const field of fields) {
+            next[field.key] = prev[field.key] ?? (field.default === undefined || field.default === null ? '' : String(field.default))
+          }
+          return next
+        })
+      })
+      .catch((err) => {
+        if (cancelled || (err instanceof DOMException && err.name === 'AbortError')) return
+        setPipeTargetFields([])
+        setPipeTargetValues({})
+      })
+      .finally(() => {
+        if (!cancelled) setPipeTargetsLoading(false)
+      })
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
+  }, [pipePlugin, pipeInstance, online, apiUrl, token])
+
+  useEffect(() => {
     if (!online) {
       setHistoryAvailability({ previous: false, next: false })
       return
@@ -459,11 +505,17 @@ export default function MedeiaPage() {
   }
 
   function isConfiguredPlugin(item: PluginInfo) {
-    return item.configured !== false
+    return item.configured !== false && item.available !== false
   }
 
   const uploadPlugins = plugins.filter((item) => isUploadPlugin(item) && isConfiguredPlugin(item))
   const searchPlugins = plugins.filter((item) => isSearchPlugin(item) && isConfiguredPlugin(item))
+  const isPluginAvailable = useCallback((name: string) => {
+    const found = plugins.find((item) => String(item.name || '').toLowerCase() === name.toLowerCase())
+    return Boolean(found && found.available !== false && found.configured !== false)
+  }, [plugins])
+  const mpvAvailable = isPluginAvailable('mpv')
+  const bookReaderAvailable = isPluginAvailable('foliate')
 
   function pluginSupportsAllFilesToggle(name: string) {
     const fields = plugins.find((item) => item.name === name)?.query_fields || []
@@ -493,8 +545,7 @@ export default function MedeiaPage() {
 
   function handlePipePluginChange(name: string) {
     setPipePlugin(name)
-    const list = instancesFor(name)
-    setPipeInstance(list[0] || '')
+    setPipeInstance('')
   }
 
   function handleProbePluginChange(name: string) {
@@ -993,6 +1044,17 @@ export default function MedeiaPage() {
     setBusy('run')
     setError('')
     try {
+      const missingTargetField = pipeTargetFields.find(
+        (field) => field.required && !String(pipeTargetValues[field.key] || '').trim(),
+      )
+      if (missingTargetField) {
+        throw new Error(`${missingTargetField.label || missingTargetField.key} is required for ${pipePlugin}${pipeInstance ? ` / ${pipeInstance}` : ''}.`)
+      }
+      const targets = Object.fromEntries(
+        Object.entries(pipeTargetValues)
+          .map(([key, value]) => [key, String(value || '').trim()])
+          .filter(([key, value]) => key.trim() && value),
+      )
       const tags = pipeTagsAllowed
         ? pipeTags.split(/[\n,]/).map((value) => value.trim()).filter(Boolean)
         : []
@@ -1002,6 +1064,7 @@ export default function MedeiaPage() {
         plugin: pipePlugin,
         instance: pipeInstance,
         tags,
+        targets,
       }, token)
       registerJob(start as JobSnapshot)
       const destination = `${pipePlugin || 'plugin'}${pipeInstance ? ` / ${pipeInstance}` : ''}`
@@ -1020,6 +1083,17 @@ export default function MedeiaPage() {
     setBusy('run')
     setError('')
     try {
+      const missingTargetField = pipeTargetFields.find(
+        (field) => field.required && !String(pipeTargetValues[field.key] || '').trim(),
+      )
+      if (missingTargetField) {
+        throw new Error(`${missingTargetField.label || missingTargetField.key} is required for ${pipePlugin}${pipeInstance ? ` / ${pipeInstance}` : ''}.`)
+      }
+      const targets = Object.fromEntries(
+        Object.entries(pipeTargetValues)
+          .map(([key, value]) => [key, String(value || '').trim()])
+          .filter(([key, value]) => key.trim() && value),
+      )
       const tags = pipeTagsAllowed
         ? pipeTags.split(/[\n,]/).map((value) => value.trim()).filter(Boolean)
         : []
@@ -1029,6 +1103,7 @@ export default function MedeiaPage() {
         plugin: pipePlugin,
         instance: pipeInstance,
         tags,
+        targets,
       }, token)
       registerJob(start as JobSnapshot)
       const destination = `${pipePlugin || 'plugin'}${pipeInstance ? ` / ${pipeInstance}` : ''}`
@@ -1042,7 +1117,7 @@ export default function MedeiaPage() {
   }
 
   const playInMpv = useCallback(async (path: string, meta?: PlaybackMeta) => {
-    if (!online || busy === 'mpv') return
+    if (!online || !mpvAvailable || busy === 'mpv') return
     setBusy('mpv')
     setError('')
     try {
@@ -1057,10 +1132,10 @@ export default function MedeiaPage() {
     } finally {
       setBusy('')
     }
-  }, [online, busy, apiUrl, token])
+  }, [online, mpvAvailable, busy, apiUrl, token])
 
   const openBook = useCallback((path: string, meta?: PlaybackMeta) => {
-    if (!online) return
+    if (!online || !bookReaderAvailable) return
     const filename = bookFilenameForTarget(path, meta?.title, meta?.mime, meta?.ext)
     const params = new URLSearchParams({ token, filename })
     if (isLocalPath(path)) params.set('path', path)
@@ -1076,7 +1151,7 @@ export default function MedeiaPage() {
     readerUrl.searchParams.set('mime', meta?.mime || '')
     readerUrl.searchParams.set('title', meta?.title || filename)
     window.open(readerUrl.toString(), '_blank', 'noopener')
-  }, [online, apiUrl, token])
+  }, [online, bookReaderAvailable, apiUrl, token])
 
   const playbackMetaFromRow = useCallback((row?: string[]) => {
     if (!row || !table) return {}
@@ -1097,7 +1172,7 @@ export default function MedeiaPage() {
     const text = String(value ?? '')
     if (isLocalPath(text) || /^https?:\/\//i.test(text)) {
       const meta = playbackMetaFromRow(row)
-      if (isBookTarget(text, meta.mime, meta.ext)) {
+      if (bookReaderAvailable && isBookTarget(text, meta.mime, meta.ext)) {
         return (
           <Tooltip title="Open in ebook reader">
             <Link
@@ -1118,13 +1193,14 @@ export default function MedeiaPage() {
           apiUrl={apiUrl}
           token={token}
           online={online}
+          available={mpvAvailable}
           busy={busy === 'mpv'}
           onPlay={(target, meta) => void playInMpv(target, meta)}
         />
       )
     }
     return text
-  }, [playbackMetaFromRow, apiUrl, token, online, busy, playInMpv, openBook])
+  }, [playbackMetaFromRow, apiUrl, token, online, mpvAvailable, bookReaderAvailable, busy, playInMpv, openBook])
 
   async function navigateHistory(direction: 'previous' | 'next') {
     setBusy('history')
@@ -1310,18 +1386,19 @@ export default function MedeiaPage() {
   }
   const detailPathValue = String(detailFieldValues['path'] || '').trim()
   const detailPlayableTarget = (
-    detailPathValue
+    mpvAvailable
+    && detailPathValue
     && (isLocalPath(detailPathValue) || /^https?:\/\//i.test(detailPathValue))
     && isMpvPlayableTarget(detailPathValue, detailPlaybackMeta.mime, detailPlaybackMeta.ext)
   ) ? detailPathValue : ''
   const detailBookTarget = (
-    detailPathValue
+    bookReaderAvailable
+    && detailPathValue
     && (isLocalPath(detailPathValue) || /^https?:\/\//i.test(detailPathValue))
     && isBookTarget(detailPathValue, detailPlaybackMeta.mime, detailPlaybackMeta.ext)
   ) ? detailPathValue : ''
   const hasDetails = Boolean(table?.details?.fields?.length || table?.details?.namespace_tags?.length || table?.details?.freeform_tags?.length)
   const hasTable = Boolean(table?.columns?.length && !table?.details?.fields?.length)
-  const pipeInstances = instancesFor(pipePlugin)
   const storePlugins = plugins.filter((item) => (
     isConfiguredPlugin(item)
     && (item.supports_upload ?? (item.cmdlets || []).includes('add-file'))
@@ -1329,6 +1406,46 @@ export default function MedeiaPage() {
       || item.name === 'local'
       || (item.cmdlets || []).includes('add-file'))
   ))
+  const detailSourcePlugin = String(
+    table?.details?.target?.plugin
+    || detailFieldValues['plugin']
+    || table?.details?.fields?.find((field) => field.label.toLowerCase() === 'plugin')?.value
+    || '',
+  ).trim()
+  const detailSourceInstance = String(
+    table?.details?.target?.instance
+    || detailFieldValues['instance']
+    || detailFieldValues['store']
+    || table?.details?.fields?.find((field) => ['instance', 'store'].includes(field.label.toLowerCase()))?.value
+    || '',
+  ).trim()
+  const copySourcePairs: Array<{ plugin: string; instance: string }> = hasDetails
+    ? ((detailSourcePlugin || detailSourceInstance) ? [{ plugin: detailSourcePlugin, instance: detailSourceInstance }] : [])
+    : selectedIndices.map((rowIndex) => {
+      const fromApi = table?.row_sources?.[rowIndex - 1]
+      if (fromApi && (fromApi.plugin || fromApi.instance)) {
+        return { plugin: String(fromApi.plugin || '').trim(), instance: String(fromApi.instance || '').trim() }
+      }
+      const columns = table?.columns || []
+      const row = table?.rows?.[rowIndex - 1] || []
+      const pluginColumn = columns.findIndex((column) => ['plugin', 'provider'].includes(String(column || '').trim().toLowerCase()))
+      const instanceColumn = columns.findIndex((column) => ['instance', 'store'].includes(String(column || '').trim().toLowerCase()))
+      return {
+        plugin: pluginColumn >= 0 ? String(row[pluginColumn] || '').trim() : '',
+        instance: instanceColumn >= 0 ? String(row[instanceColumn] || '').trim() : '',
+      }
+    }).filter((pair) => pair.plugin || pair.instance)
+  const isSameDestination = (pluginName: string, instanceName: string) => copySourcePairs.some((source) => {
+    if (!source.plugin || source.plugin.toLowerCase() !== pluginName.toLowerCase()) return false
+    if (!source.instance || !instanceName) return true
+    return source.instance.toLowerCase() === instanceName.toLowerCase()
+  })
+  const allowedStorePlugins = storePlugins.filter((item) => {
+    const list = instancesFor(item.name)
+    if (!list.length) return !isSameDestination(item.name, '')
+    return list.some((name) => !isSameDestination(item.name, name))
+  })
+  const pipeInstances = instancesFor(pipePlugin).filter((name) => !isSameDestination(pipePlugin, name))
   const selectableTable = Boolean(table?.actions?.some((action) => action.pipe || action.needs_destination))
   const bulkTagEditable = Boolean(table?.bulk?.tags)
   const bulkUrlEditable = Boolean(table?.bulk?.urls)
@@ -1344,7 +1461,7 @@ export default function MedeiaPage() {
           : (bulkUrlEditable ? 'urls' : 'tags')
   )
   const rowSelectable = selectableTable || bulkActionsEditable
-  const showDestinationPanel = rowSelectable && selectedIndices.length > 0
+  const showDestinationPanel = rowSelectable && selectedIndices.length > 0 && allowedStorePlugins.length > 0
   const showBulkActionPanel = bulkActionsEditable && selectedIndices.length > 0
   const bulkModeCount = Number(bulkTagEditable) + Number(bulkUrlEditable) + Number(bulkTagEditable)
   const allRowsSelected = Boolean(table?.rows?.length && table.rows.every((_, index) => selectedRows.has(index + 1)))
@@ -1389,6 +1506,24 @@ export default function MedeiaPage() {
 
   const selectedIndicesKey = selectedIndices.join(',')
 
+  useEffect(() => {
+    const allowedPlugins = allowedStorePlugins
+    if (!allowedPlugins.length) return
+    const currentPlugin = allowedPlugins.find((item) => item.name === pipePlugin)
+    if (!currentPlugin) {
+      const preferred = allowedPlugins.find((item) => item.name === 'hydrusnetwork') || allowedPlugins[0]
+      setPipePlugin(preferred.name)
+      const preferredInstances = instancesFor(preferred.name).filter((name) => !isSameDestination(preferred.name, name))
+      setPipeInstance(preferredInstances[0] || '')
+      return
+    }
+    const allowedInstances = instancesFor(currentPlugin.name).filter((name) => !isSameDestination(currentPlugin.name, name))
+    if (allowedInstances.length > 0) {
+      if (!allowedInstances.includes(pipeInstance)) setPipeInstance(allowedInstances[0])
+    } else if (!instancesFor(currentPlugin.name).length && pipeInstance) {
+      setPipeInstance('')
+    }
+  }, [selectedIndicesKey, hasDetails, detailSourcePlugin, detailSourceInstance, pipePlugin, pipeInstance, plugins, table])
 
   useEffect(() => {
     if (activeBulkMode !== 'advanced' || !showBulkActionPanel) {
@@ -1579,6 +1714,8 @@ export default function MedeiaPage() {
                 apiUrl={apiUrl}
                 token={token}
                 online={online}
+                mpvAvailable={mpvAvailable}
+                bookReaderAvailable={bookReaderAvailable}
                 busy={busy}
                 playInMpv={playInMpv}
                 tagEditable={tagEditable}
@@ -1610,7 +1747,7 @@ export default function MedeiaPage() {
                 setEditingTag={setEditingTag}
                 tagDraft={tagDraft}
                 setTagDraft={setTagDraft}
-                storePlugins={storePlugins}
+                storePlugins={allowedStorePlugins}
                 pipePlugin={pipePlugin}
                 handlePipePluginChange={handlePipePluginChange}
                 pipeInstances={pipeInstances}
@@ -1619,6 +1756,10 @@ export default function MedeiaPage() {
                 pipeTagsAllowed={pipeTagsAllowed}
                 pipeTags={pipeTags}
                 setPipeTags={setPipeTags}
+                pipeTargetFields={pipeTargetFields}
+                pipeTargetValues={pipeTargetValues}
+                setPipeTargetValues={setPipeTargetValues}
+                pipeTargetsLoading={pipeTargetsLoading}
                 copyCurrentItem={copyCurrentItem}
               />
             ) : null}
@@ -1629,7 +1770,7 @@ export default function MedeiaPage() {
                 selectedIndices={selectedIndices}
                 toggleRow={toggleRow}
                 clearSelection={clearSelection}
-                storePlugins={storePlugins}
+                storePlugins={allowedStorePlugins}
                 pipePlugin={pipePlugin}
                 handlePipePluginChange={handlePipePluginChange}
                 pipeInstances={pipeInstances}
@@ -1640,6 +1781,10 @@ export default function MedeiaPage() {
                 pipeTagsAllowed={pipeTagsAllowed}
                 pipeTags={pipeTags}
                 setPipeTags={setPipeTags}
+                pipeTargetFields={pipeTargetFields}
+                pipeTargetValues={pipeTargetValues}
+                setPipeTargetValues={setPipeTargetValues}
+                pipeTargetsLoading={pipeTargetsLoading}
               />
             ) : null}
 

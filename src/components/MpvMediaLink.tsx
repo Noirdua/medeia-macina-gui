@@ -15,12 +15,13 @@ type Props = {
   apiUrl: string
   token: string
   online: boolean
+  available?: boolean
   busy?: boolean
   onPlay: (path: string, meta?: PlaybackMeta) => void
 }
 
-export default function MpvMediaLink({ path, meta, apiUrl, token, online, busy = false, onPlay }: Props) {
-  if (online && isMpvPlayableTarget(path, meta?.mime, meta?.ext)) {
+export default function MpvMediaLink({ path, meta, apiUrl, token, online, available = true, busy = false, onPlay }: Props) {
+  if (available && online && isMpvPlayableTarget(path, meta?.mime, meta?.ext)) {
     return (
       <Tooltip title="Play in mpv">
         <Link
