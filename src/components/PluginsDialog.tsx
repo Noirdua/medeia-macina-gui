@@ -4,6 +4,7 @@ import {
   Box,
   Button,
   Checkbox,
+  Chip,
   Dialog,
   DialogActions,
   DialogContent,
@@ -80,6 +81,14 @@ export default function PluginsDialog({ open, onClose, apiUrl, token, online, on
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [addOpen, setAddOpen] = useState(false)
+  const [authBusy, setAuthBusy] = useState('')
+  const [authError, setAuthError] = useState('')
+  const [authNotice, setAuthNotice] = useState('')
+  const [loginPhone, setLoginPhone] = useState('')
+  const [loginCode, setLoginCode] = useState('')
+  const [loginPassword, setLoginPassword] = useState('')
+  const [loginStep, setLoginStep] = useState<'idle' | 'code_sent'>('idle')
+  const [loginDelivery, setLoginDelivery] = useState('')
 
   const selected = entries.find((item) => item.name === selectedName) || null
   const instances = selected?.instances || []
@@ -87,6 +96,12 @@ export default function PluginsDialog({ open, onClose, apiUrl, token, online, on
   function loadInstance(entry: PluginConfigEntry, instanceName: string) {
     const instance = entry.instances?.find((item) => item.name === instanceName) || entry.instances?.[0]
     setTestResult(null)
+    setAuthError('')
+    setAuthNotice('')
+    setLoginStep('idle')
+    setLoginCode('')
+    setLoginPassword('')
+    setLoginDelivery('')
     if (instance) {
       setSelectedInstance(instance.name)
       setIsNewInstance(false)
@@ -105,6 +120,13 @@ export default function PluginsDialog({ open, onClose, apiUrl, token, online, on
     setError('')
     setNotice('')
     setTestResult(null)
+    setAuthError('')
+    setAuthNotice('')
+    setLoginPhone('')
+    setLoginCode('')
+    setLoginPassword('')
+    setLoginStep('idle')
+    setLoginDelivery('')
     setNewInstanceName('')
     if (entry.multi_instance) {
       loadInstance(entry, entry.instances?.[0]?.name || '')
@@ -231,6 +253,65 @@ export default function PluginsDialog({ open, onClose, apiUrl, token, online, on
     }
   }
 
+  async function callAuth(action: string, extra: Record<string, unknown> = {}) {
+    if (!selected) return null
+    setAuthBusy(action)
+    setAuthError('')
+    setAuthNotice('')
+    try {
+      const body: Record<string, unknown> = {
+        plugin: selected.name,
+        action,
+        values,
+        ...extra,
+      }
+      if (selected.multi_instance && selectedInstance.trim()) body.instance = selectedInstance.trim()
+      const response = await fetch(`${apiUrl.replace(/\/+$/, '')}/plugins/auth`, {
+        method: 'POST',
+        headers: authHeaders(token, true),
+        body: JSON.stringify(body),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok || data.ok === false) throw new Error(data.error || `Session action failed (${response.status})`)
+      if (data.auth && typeof data.auth === 'object') {
+        const nextStatus = data.auth as Record<string, unknown>
+        setEntries((prev) => prev.map((item) => (
+          item.name === selected.name
+            ? { ...item, auth: { ...(item.auth || {}), status: nextStatus } }
+            : item
+        )))
+      }
+      if (action === 'start_phone') {
+        setLoginStep('code_sent')
+        setLoginDelivery(String(data.delivery || ''))
+        setLoginCode('')
+        setLoginPassword('')
+        setAuthNotice(String(data.detail || 'Login code requested.'))
+      } else if (action === 'verify_phone' || action === 'login_bot') {
+        setLoginStep('idle')
+        setLoginCode('')
+        setLoginPassword('')
+        setAuthNotice(String(data.detail || 'Telegram session verified.'))
+        onSaved()
+      } else if (action === 'logout') {
+        setLoginStep('idle')
+        setLoginPhone('')
+        setLoginCode('')
+        setLoginPassword('')
+        setAuthNotice(String(data.detail || 'Session removed.'))
+        onSaved()
+      } else if (typeof data.detail === 'string') {
+        setAuthNotice(data.detail)
+      }
+      return data
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : String(err))
+      return null
+    } finally {
+      setAuthBusy('')
+    }
+  }
+
   async function deleteInstance() {
     if (!selected || !selected.multi_instance || !selectedInstance || isNewInstance) return
     if (!window.confirm(`Delete instance '${selectedInstance}' from ${selected.label || selected.name}?`)) return
@@ -328,6 +409,118 @@ export default function PluginsDialog({ open, onClose, apiUrl, token, online, on
                     ) : null}
                   </Alert>
                 ) : null}
+                {selected.auth ? (() => {
+                  const authStatus = (selected.auth.status || {}) as Record<string, unknown>
+                  const authKind = String(selected.auth.kind || 'generic')
+                  const authorized = Boolean(authStatus.authorized)
+                  const pendingPhone = String(authStatus.pending_phone || '')
+                  const sessionFile = String(authStatus.session_file || '')
+                  return (
+                    <Paper variant="outlined" sx={{ p: 1.5 }}>
+                      <Stack spacing={1.25}>
+                        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+                          <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                            Session verification{authKind && authKind !== 'generic' ? ` · ${authKind}` : ''}
+                          </Typography>
+                          <Chip
+                            size="small"
+                            label={authorized ? 'Authorized' : 'Not authorized'}
+                            color={authorized ? 'success' : 'default'}
+                            variant="outlined"
+                          />
+                        </Stack>
+                        {authError ? <Alert severity="error">{authError}</Alert> : null}
+                        {authNotice ? <Alert severity="success">{authNotice}</Alert> : null}
+                        {authorized ? (
+                          <>
+                            <Typography variant="body2" color="text.secondary">
+                              A verified session is stored in the plugin folder.
+                              {sessionFile ? ` (${sessionFile})` : ''}
+                            </Typography>
+                            <Box>
+                              <Button
+                                size="small"
+                                color="error"
+                                variant="outlined"
+                                onClick={() => void callAuth('logout')}
+                                disabled={Boolean(authBusy)}
+                              >
+                                {authBusy === 'logout' ? 'Logging out…' : 'Log out'}
+                              </Button>
+                            </Box>
+                          </>
+                        ) : authKind === 'telegram' ? (
+                          <>
+                            <Typography variant="body2" color="text.secondary">
+                              Verify a Telegram login here. Save the API ID and API hash first if you have not already; request a code, then enter it below.
+                            </Typography>
+                            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+                              <TextField
+                                size="small"
+                                label="Phone number (international format)"
+                                placeholder="+15551234567"
+                                value={loginPhone || pendingPhone}
+                                onChange={(event) => setLoginPhone(event.target.value)}
+                                sx={{ flex: 1 }}
+                              />
+                              <Button
+                                variant="outlined"
+                                onClick={() => void callAuth('start_phone', { phone: loginPhone || pendingPhone })}
+                                disabled={Boolean(authBusy) || !(loginPhone || pendingPhone).trim()}
+                              >
+                                {authBusy === 'start_phone' ? 'Requesting…' : 'Request code'}
+                              </Button>
+                            </Stack>
+                            {loginStep === 'code_sent' ? (
+                              <>
+                                <Typography variant="caption" color="text.secondary">
+                                  Login code requested for {loginPhone || pendingPhone}{loginDelivery ? ` via ${loginDelivery}` : ''}.
+                                </Typography>
+                                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+                                  <TextField
+                                    size="small"
+                                    label="Login code"
+                                    value={loginCode}
+                                    onChange={(event) => setLoginCode(event.target.value)}
+                                    sx={{ flex: 1 }}
+                                  />
+                                  <TextField
+                                    size="small"
+                                    label="Two-factor password (if enabled)"
+                                    type="password"
+                                    value={loginPassword}
+                                    onChange={(event) => setLoginPassword(event.target.value)}
+                                    sx={{ flex: 1 }}
+                                  />
+                                  <Button
+                                    variant="contained"
+                                    onClick={() => void callAuth('verify_phone', { code: loginCode, password: loginPassword })}
+                                    disabled={Boolean(authBusy) || !loginCode.trim()}
+                                  >
+                                    {authBusy === 'verify_phone' ? 'Verifying…' : 'Verify code'}
+                                  </Button>
+                                </Stack>
+                              </>
+                            ) : null}
+                            <Box>
+                              <Button
+                                size="small"
+                                onClick={() => void callAuth('login_bot')}
+                                disabled={Boolean(authBusy) || (!String(values.bot_token || '').trim() && !secretSet.bot_token)}
+                              >
+                                {authBusy === 'login_bot' ? 'Connecting bot…' : 'Connect using bot token'}
+                              </Button>
+                            </Box>
+                          </>
+                        ) : (
+                          <Typography variant="body2" color="text.secondary">
+                            This plugin reports session state but has no verification controls here.
+                          </Typography>
+                        )}
+                      </Stack>
+                    </Paper>
+                  )
+                })() : null}
                 {selected.multi_instance ? (
                   <Paper variant="outlined" sx={{ p: 1.5 }}>
                     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: { sm: 'center' } }}>

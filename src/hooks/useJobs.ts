@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { authHeaders, resultTable } from '../lib/api'
 import type { JobSnapshot, ResultPayload } from '../types'
 
@@ -25,7 +25,7 @@ export default function useJobs({ online, apiUrl, token, onCompletedResult, onFa
   completedRef.current = onCompletedResult
   failedRef.current = onFailed
 
-  function registerJob(start: JobSnapshot) {
+  const registerJob = useCallback((start: JobSnapshot) => {
     const jobId = start.job_id
     if (!jobId) return
     latestJobIdRef.current = jobId
@@ -34,9 +34,9 @@ export default function useJobs({ online, apiUrl, token, onCompletedResult, onFa
     setJob(start)
     setJobDetail(start)
     setJobs((prev) => [start, ...prev.filter((item) => item.job_id !== jobId)])
-  }
+  }, [])
 
-  async function loadJobDetail(jobId: string) {
+  const loadJobDetail = useCallback(async (jobId: string) => {
     setSelectedJobId(jobId)
     selectedJobIdRef.current = jobId
     try {
@@ -49,19 +49,19 @@ export default function useJobs({ online, apiUrl, token, onCompletedResult, onFa
     } catch {
       // keep previous detail; polling will retry
     }
-  }
+  }, [apiUrl, token])
 
-  function openJobs() {
+  const openJobs = useCallback(() => {
     setJobsOpen(true)
     jobsOpenRef.current = true
     const target = selectedJobIdRef.current || latestJobIdRef.current || jobs[0]?.job_id || ''
     if (target) void loadJobDetail(target)
-  }
+  }, [jobs, loadJobDetail])
 
-  function closeJobs() {
+  const closeJobs = useCallback(() => {
     setJobsOpen(false)
     jobsOpenRef.current = false
-  }
+  }, [])
 
   useEffect(() => {
     if (!online) return

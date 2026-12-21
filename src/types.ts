@@ -207,7 +207,7 @@ export type ResultTable = {
   bulk?: { tags?: boolean; urls?: boolean; delete?: boolean }
 }
 export type QueryField = { key: string; choices: string[] }
-export type PluginInfo = { name: string; label: string; cmdlets: string[]; instances: string[]; query_fields?: QueryField[]; supports_tags?: boolean; supports_upload?: boolean }
+export type PluginInfo = { name: string; label: string; cmdlets: string[]; instances: string[]; query_fields?: QueryField[]; supports_tags?: boolean; supports_upload?: boolean; supports_search?: boolean; configured?: boolean }
 export type ActionInfo = { id: string; flag: string; label: string; needs: string[] }
 export type CommandArg = {
   name: string
@@ -266,6 +266,7 @@ export type PluginConfigEntry = {
   secret_set?: Record<string, boolean>
   instances?: PluginConfigInstance[]
   config_key?: string
+  auth?: { kind?: string; status?: Record<string, unknown> } | null
 }
 export type CommandInfo = {
   name: string

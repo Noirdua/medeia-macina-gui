@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   Alert,
   Box,
@@ -11,6 +11,8 @@ import {
   DialogContent,
   DialogContentText,
   DialogTitle,
+  Link,
+  Tooltip,
   Typography,
 } from '@mui/material'
 import JobProgressPanel from '../components/JobProgressPanel'
@@ -37,9 +39,11 @@ import {
   STORAGE_TOKEN_KEY,
   STORAGE_URL_KEY,
   authHeaders,
+  bookFilenameForTarget,
   defaultApiUrl,
   formatDuration,
   isLocalPath,
+  isBookTarget,
   isMpvPlayableTarget,
   postApi,
   resultTable,
@@ -138,6 +142,7 @@ export default function MedeiaPage() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
   const [page, setPage] = useState<'workbench' | 'advanced'>('workbench')
+  const [historyAvailability, setHistoryAvailability] = useState({ previous: false, next: false })
 
   const {
     job,
@@ -259,6 +264,30 @@ export default function MedeiaPage() {
     }
   }, [action, plugin, instance, online, apiUrl, token])
 
+  useEffect(() => {
+    if (!online) {
+      setHistoryAvailability({ previous: false, next: false })
+      return
+    }
+    let cancelled = false
+    const timer = window.setTimeout(() => {
+      fetch(`${apiUrl.replace(/\/+$/, '')}/history/status`, { headers: authHeaders(token) })
+        .then(async (response) => (response.ok ? response.json() : null))
+        .then((data) => {
+          if (cancelled || !data || data.ok === false) return
+          setHistoryAvailability({
+            previous: Boolean(data.can_go_previous),
+            next: Boolean(data.can_go_next),
+          })
+        })
+        .catch(() => {})
+    }, 120)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [online, apiUrl, token, table, job?.job_id, job?.status])
+
   async function refresh(base = apiUrl, tokenOverride = token) {
     const response = await fetch(`${base.replace(/\/+$/, '')}/status`, {
       headers: authHeaders(tokenOverride),
@@ -323,18 +352,18 @@ export default function MedeiaPage() {
     setPipeTags('')
   }, [table])
 
-  function toggleRow(index: number) {
+  const toggleRow = useCallback((index: number) => {
     setSelectedRows((prev) => {
       const next = new Set(prev)
       if (next.has(index)) next.delete(index)
       else next.add(index)
       return next
     })
-  }
+  }, [])
 
-  function clearSelection() {
+  const clearSelection = useCallback(() => {
     setSelectedRows(new Set())
-  }
+  }, [])
 
   async function connectToApi(nextUrl: string, nextToken: string) {
     const base = nextUrl.replace(/\/+$/, '')
@@ -379,7 +408,16 @@ export default function MedeiaPage() {
     return item.supports_upload ?? (item.cmdlets || []).includes('add-file')
   }
 
-  const uploadPlugins = plugins.filter(isUploadPlugin)
+  function isSearchPlugin(item: PluginInfo) {
+    return item.supports_search ?? (item.cmdlets || []).includes('search-file')
+  }
+
+  function isConfiguredPlugin(item: PluginInfo) {
+    return item.configured !== false
+  }
+
+  const uploadPlugins = plugins.filter((item) => isUploadPlugin(item) && isConfiguredPlugin(item))
+  const searchPlugins = plugins.filter((item) => isSearchPlugin(item) && isConfiguredPlugin(item))
 
   function pluginSupportsAllFilesToggle(name: string) {
     const fields = plugins.find((item) => item.name === name)?.query_fields || []
@@ -741,11 +779,35 @@ export default function MedeiaPage() {
           setTable((prev) => (prev ? { ...prev, details: undefined, message: String(data.message || `Deleted item ${deleteHydrusHash.slice(0, 12)}…`) } : prev))
         }
       } else {
-        const data = await postApi(apiUrl, '/file/delete', { path: deleteTargetPath }, token)
-        const deletedPath = String(data.deleted || deleteTargetPath)
+        const deletedPath = deleteTargetPath
+        const data = await postApi(apiUrl, '/file/delete', {
+          path: deletedPath,
+          instance: table?.details?.target?.instance || undefined,
+          hash: table?.details?.target?.hash || undefined,
+        }, token)
+        const deletedName = deletedPath.split(/[\\/]/).pop() || deletedPath
         setDeleteDialogOpen(false)
         setDeleteTargetPath('')
-        setTable((prev) => (prev ? { ...prev, details: undefined, message: `Deleted file: ${deletedPath}` } : prev))
+        setSelectedRows(new Set())
+        if (Array.isArray(data.columns) || Array.isArray(data.rows) || typeof data.title === 'string') {
+          setTable(resultTable({ ...data, message: data.message || `Deleted file: ${deletedPath}` }))
+        } else {
+          setTable((prev) => {
+            if (!prev) return prev
+            const rows = prev.rows.filter((row) => !row.some((cell) => (
+              String(cell) === deletedPath || String(cell) === deletedName
+            )))
+            const removed = prev.rows.length - rows.length
+            const total = typeof prev.total === 'number' ? Math.max(0, prev.total - removed) : prev.total
+            return {
+              ...prev,
+              rows,
+              total,
+              details: undefined,
+              message: String(data.message || `Deleted file: ${deletedPath}`),
+            }
+          })
+        }
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -880,7 +942,7 @@ export default function MedeiaPage() {
     }
   }
 
-  async function playInMpv(path: string, meta?: PlaybackMeta) {
+  const playInMpv = useCallback(async (path: string, meta?: PlaybackMeta) => {
     if (!online || busy === 'mpv') return
     setBusy('mpv')
     setError('')
@@ -896,9 +958,29 @@ export default function MedeiaPage() {
     } finally {
       setBusy('')
     }
-  }
+  }, [online, busy, apiUrl, token])
 
-  function playbackMetaFromRow(row?: string[]) {
+  const openBook = useCallback((path: string, meta?: PlaybackMeta) => {
+    if (!online) return
+    const filename = bookFilenameForTarget(path, meta?.title, meta?.mime, meta?.ext)
+    const params = new URLSearchParams({ token, filename })
+    if (isLocalPath(path)) params.set('path', path)
+    else {
+      params.set('url', path)
+      if (meta?.instance) params.set('instance', meta.instance)
+      if (meta?.hash) params.set('hash', meta.hash)
+    }
+    const fileUrl = `${apiUrl.replace(/\/+$/, '')}/reader/file?${params.toString()}`
+    const base = (import.meta.env.BASE_URL || '/').replace(/\/*$/, '/')
+    const readerUrl = new URL(`${base}reader.html`, window.location.origin)
+    readerUrl.searchParams.set('src', fileUrl)
+    readerUrl.searchParams.set('filename', filename)
+    readerUrl.searchParams.set('mime', meta?.mime || '')
+    readerUrl.searchParams.set('title', meta?.title || filename)
+    window.open(readerUrl.toString(), '_blank', 'noopener')
+  }, [online, apiUrl, token])
+
+  const playbackMetaFromRow = useCallback((row?: string[]) => {
     if (!row || !table) return {}
     const lookup = (names: string[]) => {
       const idx = table.columns.findIndex((column) => names.includes(String(column || '').trim().toLowerCase()))
@@ -911,15 +993,30 @@ export default function MedeiaPage() {
       mime: lookup(['mime', 'type']),
       ext: lookup(['ext', 'extension']),
     }
-  }
+  }, [table])
 
-  function renderCellValue(value: string, row?: string[]) {
+  const renderCellValue = useCallback((value: string, row?: string[]) => {
     const text = String(value ?? '')
     if (isLocalPath(text) || /^https?:\/\//i.test(text)) {
+      const meta = playbackMetaFromRow(row)
+      if (isBookTarget(text, meta.mime, meta.ext)) {
+        return (
+          <Tooltip title="Open in ebook reader">
+            <Link
+              component="button"
+              type="button"
+              onClick={(event) => { event.preventDefault(); openBook(text, meta) }}
+              sx={{ wordBreak: 'break-all', textAlign: 'left' }}
+            >
+              {text}
+            </Link>
+          </Tooltip>
+        )
+      }
       return (
         <MpvMediaLink
           path={text}
-          meta={playbackMetaFromRow(row)}
+          meta={meta}
           apiUrl={apiUrl}
           token={token}
           online={online}
@@ -929,7 +1026,7 @@ export default function MedeiaPage() {
       )
     }
     return text
-  }
+  }, [playbackMetaFromRow, apiUrl, token, online, busy, playInMpv, openBook])
 
   async function navigateHistory(direction: 'previous' | 'next') {
     setBusy('history')
@@ -937,6 +1034,10 @@ export default function MedeiaPage() {
     try {
       const data = await postApi(apiUrl, '/history', { direction }, token)
       if (!data.found) {
+        setHistoryAvailability((prev) => ({
+          previous: direction === 'previous' ? false : prev.previous,
+          next: direction === 'next' ? false : prev.next,
+        }))
         setError(direction === 'previous' ? 'No previous result table.' : 'No forward history available.')
         return
       }
@@ -948,7 +1049,7 @@ export default function MedeiaPage() {
     }
   }
 
-  async function selectRow(index: number) {
+  const selectRow = useCallback(async (index: number) => {
     setBusy('run')
     setError('')
     try {
@@ -963,7 +1064,7 @@ export default function MedeiaPage() {
     } finally {
       setBusy('')
     }
-  }
+  }, [apiUrl, token, registerJob])
 
   const builderInfo = commands.find((item) => item.name === builderName) || null
   const builderArgs = (builderInfo?.args || []).filter((arg) => !arg.query_only)
@@ -1115,6 +1216,11 @@ export default function MedeiaPage() {
     && (isLocalPath(detailPathValue) || /^https?:\/\//i.test(detailPathValue))
     && isMpvPlayableTarget(detailPathValue, detailPlaybackMeta.mime, detailPlaybackMeta.ext)
   ) ? detailPathValue : ''
+  const detailBookTarget = (
+    detailPathValue
+    && (isLocalPath(detailPathValue) || /^https?:\/\//i.test(detailPathValue))
+    && isBookTarget(detailPathValue, detailPlaybackMeta.mime, detailPlaybackMeta.ext)
+  ) ? detailPathValue : ''
   const hasDetails = Boolean(table?.details?.fields?.length || table?.details?.namespace_tags?.length || table?.details?.freeform_tags?.length)
   const hasTable = Boolean(table?.columns?.length && !table?.details?.fields?.length)
   const pipeInstances = instancesFor(pipePlugin)
@@ -1151,9 +1257,20 @@ export default function MedeiaPage() {
     }
     setPage('workbench')
     setAction(value)
+    if (value === 'search') {
+      const current = plugins.find((item) => item.name === plugin)
+      if (!current || !isSearchPlugin(current) || !isConfiguredPlugin(current)) {
+        const preferred = searchPlugins.find((item) => item.name === 'hydrusnetwork') || searchPlugins[0]
+        if (preferred) {
+          setPlugin(preferred.name)
+          setQuerySpecials({})
+          setInstance(preferred.instances?.length ? '*' : '')
+        }
+      }
+    }
     if (value === 'add') {
       const current = plugins.find((item) => item.name === plugin)
-      if (!current || !isUploadPlugin(current)) {
+      if (!current || !isUploadPlugin(current) || !isConfiguredPlugin(current)) {
         const preferred = uploadPlugins.find((item) => item.name === 'hydrusnetwork') || uploadPlugins[0]
         if (preferred) {
           setPlugin(preferred.name)
@@ -1248,7 +1365,7 @@ export default function MedeiaPage() {
           online={online}
           busy={busy}
           stagingUpload={stagingUpload}
-          plugins={action === 'add' ? uploadPlugins : plugins}
+          plugins={action === 'add' ? uploadPlugins : action === 'search' ? searchPlugins : plugins}
           plugin={plugin}
           instance={instance}
           querySpecials={querySpecials}
@@ -1341,6 +1458,8 @@ export default function MedeiaPage() {
               online={online}
               busy={busy}
               searching={busy === 'search'}
+              canGoPrevious={historyAvailability.previous}
+              canGoNext={historyAvailability.next}
               navigateHistory={navigateHistory}
             />
 
@@ -1351,6 +1470,8 @@ export default function MedeiaPage() {
                 detailTitle={detailTitle}
                 detailPlaybackMeta={detailPlaybackMeta}
                 detailPlayableTarget={detailPlayableTarget}
+                detailBookTarget={detailBookTarget}
+                openBook={openBook}
                 apiUrl={apiUrl}
                 token={token}
                 online={online}

@@ -49,6 +49,7 @@ export default function AddPluginsDialog({ open, onClose, apiUrl, token, onInsta
   const [installStatus, setInstallStatus] = useState<InstallStatus | null>(null)
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [uninstalling, setUninstalling] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
@@ -158,6 +159,36 @@ export default function AddPluginsDialog({ open, onClose, apiUrl, token, onInsta
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
+      setBusy(false)
+    }
+  }
+
+  async function uninstall(name: string) {
+    if (!window.confirm(`Uninstall plugin '${name}' and remove its local files and configuration?`)) return
+    setUninstalling(name)
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const response = await fetch(`${base}/plugins/uninstall`, {
+        method: 'POST',
+        headers: authHeaders(token, true),
+        body: JSON.stringify({ names: [name] }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok || data.ok === false) {
+        throw new Error(data.error || `Plugin uninstall failed (${response.status})`)
+      }
+      const results: PluginInstallResult[] = Array.isArray(data.results) ? data.results : []
+      setResults(results)
+      setSelected((prev) => prev.filter((item) => item !== name))
+      await loadAvailable()
+      setNotice(`Plugin removed: ${name}`)
+      onInstalled()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setUninstalling('')
       setBusy(false)
     }
   }
@@ -312,14 +343,27 @@ export default function AddPluginsDialog({ open, onClose, apiUrl, token, onInsta
                           </Typography>
                         ) : null}
                       </Box>
-                      <Button
-                        size="small"
-                        variant={plugin.installed ? 'outlined' : 'contained'}
-                        onClick={() => void install([plugin.name], plugin.installed)}
-                        disabled={busy || loading}
-                      >
-                        {isCurrent ? 'Installing…' : plugin.installed ? 'Reinstall' : 'Install'}
-                      </Button>
+                      <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
+                        {plugin.installed ? (
+                          <Button
+                            size="small"
+                            color="error"
+                            variant="outlined"
+                            onClick={() => void uninstall(plugin.name)}
+                            disabled={busy || loading}
+                          >
+                            {uninstalling === plugin.name ? 'Uninstalling…' : 'Uninstall'}
+                          </Button>
+                        ) : null}
+                        <Button
+                          size="small"
+                          variant={plugin.installed ? 'outlined' : 'contained'}
+                          onClick={() => void install([plugin.name], plugin.installed)}
+                          disabled={busy || loading}
+                        >
+                          {isCurrent ? 'Installing…' : plugin.installed ? 'Reinstall' : 'Install'}
+                        </Button>
+                      </Stack>
                     </Box>
                   )
                 })}

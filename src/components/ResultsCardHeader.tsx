@@ -20,10 +20,12 @@ type Props = {
   online: boolean
   busy: string
   searching: boolean
+  canGoPrevious: boolean
+  canGoNext: boolean
   navigateHistory: (direction: 'previous' | 'next') => void | Promise<void>
 }
 
-export default function ResultsCardHeader({ table, job, online, busy, searching, navigateHistory }: Props) {
+export default function ResultsCardHeader({ table, job, online, busy, searching, canGoPrevious, canGoNext, navigateHistory }: Props) {
   return (
     <>
             <Stack direction="row" spacing={1} sx={{ justifyContent: 'space-between', alignItems: 'center', mb: table || job ? 1.5 : 0 }}>
@@ -41,14 +43,20 @@ export default function ResultsCardHeader({ table, job, online, busy, searching,
                   <Typography variant="body2" color="text.secondary">Searching…</Typography>
                 </Stack>
               ) : null}
-              <Stack direction="row" spacing={0.5}>
-                <Tooltip title="Previous result">
-                  <span><IconButton size="small" onClick={() => void navigateHistory('previous')} disabled={!online || busy === 'history'}><ChevronLeftIcon /></IconButton></span>
-                </Tooltip>
-                <Tooltip title="Next result">
-                  <span><IconButton size="small" onClick={() => void navigateHistory('next')} disabled={!online || busy === 'history'}><ChevronRightIcon /></IconButton></span>
-                </Tooltip>
-              </Stack>
+              {canGoPrevious || canGoNext ? (
+                <Stack direction="row" spacing={0.5}>
+                  {canGoPrevious ? (
+                    <Tooltip title="Previous result">
+                      <span><IconButton size="small" onClick={() => void navigateHistory('previous')} disabled={!online || busy === 'history'}><ChevronLeftIcon /></IconButton></span>
+                    </Tooltip>
+                  ) : null}
+                  {canGoNext ? (
+                    <Tooltip title="Next result">
+                      <span><IconButton size="small" onClick={() => void navigateHistory('next')} disabled={!online || busy === 'history'}><ChevronRightIcon /></IconButton></span>
+                    </Tooltip>
+                  ) : null}
+                </Stack>
+              ) : null}
             </Stack>
             {searching ? <LinearProgress sx={{ mb: 1.5, borderRadius: 1 }} /> : null}
 

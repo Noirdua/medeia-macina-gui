@@ -79,6 +79,67 @@ export function isMpvPlayableTarget(value: string, mime?: string, ext?: string):
   return isMpvPlayablePath(value) || isMpvPlayableUrl(value, mime, ext)
 }
 
+
+export const BOOK_EXTENSIONS = ['epub', 'mobi', 'azw', 'azw3', 'prc', 'fb2', 'fbz', 'cbz', 'pdf']
+const BOOK_EXT_SET = new Set(BOOK_EXTENSIONS)
+const BOOK_MIME_MAP: Record<string, string> = {
+  'application/epub+zip': 'epub',
+  'application/pdf': 'pdf',
+  'application/x-mobipocket-ebook': 'mobi',
+  'application/vnd.amazon.ebook': 'azw3',
+  'application/x-fictionbook+xml': 'fb2',
+  'application/vnd.comicbook+zip': 'cbz',
+  'application/x-cbz': 'cbz',
+  'application/x-zip-compressed-fb2': 'fbz',
+}
+const BOOK_MIME_SET = new Set(Object.keys(BOOK_MIME_MAP))
+
+function bookExtensionFromName(name: string): string {
+  const lower = String(name || '').trim().toLowerCase().split(/[?#]/, 1)[0]
+  if (lower.endsWith('.fb2.zip')) return 'fbz'
+  const match = /\.([a-z0-9]{2,5})$/.exec(lower)
+  return match && BOOK_EXT_SET.has(match[1]) ? match[1] : ''
+}
+
+export function bookExtensionForTarget(value: string, mime?: string, ext?: string): string {
+  const text = String(value || '').trim()
+  const hintExt = String(ext || '').trim().toLowerCase().replace(/^\./, '')
+  if (hintExt && BOOK_EXT_SET.has(hintExt)) return hintExt
+  const mimeText = String(mime || '').trim().toLowerCase()
+  if (mimeText && BOOK_MIME_MAP[mimeText]) return BOOK_MIME_MAP[mimeText]
+  if (isLocalPath(text)) return bookExtensionFromName(text)
+  try {
+    const parsed = new URL(text)
+    return bookExtensionFromName(parsed.pathname)
+  } catch {
+    return ''
+  }
+}
+
+export function isBookTarget(value: string, mime?: string, ext?: string): boolean {
+  const text = String(value || '').trim()
+  if (!text) return false
+  const mimeText = String(mime || '').trim().toLowerCase()
+  if (mimeText && BOOK_MIME_SET.has(mimeText)) return true
+  const extension = bookExtensionForTarget(text, mime, ext)
+  if (extension) return true
+  if (/^https?:\/\//i.test(text) && /\/get_files\/file(?:\?|$)/i.test(text)) {
+    return !mimeText || BOOK_MIME_SET.has(mimeText)
+  }
+  return false
+}
+
+export function bookFilenameForTarget(value: string, title?: string, mime?: string, ext?: string): string {
+  const text = String(value || '').trim()
+  const extension = bookExtensionForTarget(text, mime, ext) || 'epub'
+  if (isLocalPath(text)) {
+    const base = text.split(/[\\/]/).pop() || ''
+    if (bookExtensionFromName(base)) return base
+  }
+  const cleanTitle = String(title || '').replace(/[\\/:*?"<>|]+/g, '_').trim() || 'book'
+  return `${cleanTitle}.${extension}`
+}
+
 export function fileViewUrl(base: string, token: string, path: string): string {
   const params = new URLSearchParams({ path })
   if (token) params.set('token', token)

@@ -12,7 +12,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material'
-import { PlayArrow as PlayArrowIcon } from '@mui/icons-material'
+import { MenuBook as MenuBookIcon, PlayArrow as PlayArrowIcon } from '@mui/icons-material'
 import MpvMediaLink, { type PlaybackMeta } from './MpvMediaLink'
 import { isLocalPath } from '../lib/api'
 import type { ItemDetails, ResultTable } from '../types'
@@ -23,6 +23,8 @@ type Props = {
   detailTitle: string
   detailPlaybackMeta: PlaybackMeta
   detailPlayableTarget: string
+  detailBookTarget: string
+  openBook: (path: string, meta?: PlaybackMeta) => void | Promise<void>
   apiUrl: string
   token: string
   online: boolean
@@ -65,6 +67,8 @@ export default function ItemDetailsPanel({
   detailTitle,
   detailPlaybackMeta,
   detailPlayableTarget,
+  detailBookTarget,
+  openBook,
   apiUrl,
   token,
   online,
@@ -106,19 +110,37 @@ export default function ItemDetailsPanel({
         <Typography variant="h6" sx={{ fontWeight: 700, lineHeight: 1.3 }}>
           {detailTitle}
         </Typography>
-        {detailPlayableTarget ? (
-          <Tooltip title="Play in mpv">
-            <span>
-              <IconButton
-                size="small"
-                color="primary"
-                disabled={!online || busy === 'mpv'}
-                onClick={() => void playInMpv(detailPlayableTarget, detailPlaybackMeta)}
-              >
-                <PlayArrowIcon fontSize="small" />
-              </IconButton>
-            </span>
-          </Tooltip>
+        {detailPlayableTarget || detailBookTarget ? (
+          <Stack direction="row" spacing={0.5}>
+            {detailPlayableTarget ? (
+              <Tooltip title="Play in mpv">
+                <span>
+                  <IconButton
+                    size="small"
+                    color="primary"
+                    disabled={!online || busy === 'mpv'}
+                    onClick={() => void playInMpv(detailPlayableTarget, detailPlaybackMeta)}
+                  >
+                    <PlayArrowIcon fontSize="small" />
+                  </IconButton>
+                </span>
+              </Tooltip>
+            ) : null}
+            {detailBookTarget ? (
+              <Tooltip title="Open in ebook reader">
+                <span>
+                  <IconButton
+                    size="small"
+                    color="primary"
+                    disabled={!online}
+                    onClick={() => void openBook(detailBookTarget, detailPlaybackMeta)}
+                  >
+                    <MenuBookIcon fontSize="small" />
+                  </IconButton>
+                </span>
+              </Tooltip>
+            ) : null}
+          </Stack>
         ) : null}
       </Stack>
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '150px 1fr' }, rowGap: 1, columnGap: 2 }}>
@@ -154,6 +176,17 @@ export default function ItemDetailsPanel({
                     <Link key={link.href} href={link.href} target="_blank" rel="noreferrer" sx={{ display: 'block', wordBreak: 'break-all' }}>{link.label}</Link>
                   )) : field.href ? (
                     <Link href={field.href} target="_blank" rel="noreferrer" sx={{ wordBreak: 'break-all' }}>{field.value}</Link>
+                  ) : field.label === 'Path' && detailBookTarget ? (
+                    <Tooltip title="Open in ebook reader">
+                      <Link
+                        component="button"
+                        type="button"
+                        onClick={(event) => { event.preventDefault(); void openBook(String(field.value), detailPlaybackMeta) }}
+                        sx={{ wordBreak: 'break-all', textAlign: 'left' }}
+                      >
+                        {field.value}
+                      </Link>
+                    </Tooltip>
                   ) : field.label === 'Path' ? (
                     <MpvMediaLink
                       path={String(field.value)}

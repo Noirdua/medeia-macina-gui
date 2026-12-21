@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import {
   Button,
   Checkbox,
@@ -29,7 +30,7 @@ type Props = {
   renderCellValue: (value: string, row?: string[]) => React.ReactNode
 }
 
-export default function ResultTablePanel({
+function ResultTablePanel({
   table,
   rowSelectable,
   selectedRows,
@@ -138,3 +139,5 @@ export default function ResultTablePanel({
     </TableContainer>
   )
 }
+
+export default memo(ResultTablePanel)
