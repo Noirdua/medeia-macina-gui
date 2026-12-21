@@ -46,6 +46,18 @@ export default function SettingsDialog({
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [copiedInstall, setCopiedInstall] = useState(false)
+  const isWindows = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '')
+  const pythonCommand = isWindows ? 'python' : 'python3'
+  const installCommand = `${pythonCommand} -c "import urllib.request; exec(compile(urllib.request.urlopen('https://raw.githubusercontent.com/Noirdua/medeia-macina-api/main/scripts/bootstrap.py', timeout=30).read().decode(), 'bootstrap.py', 'exec'))" --frontend api --yes`
+
+  async function copyInstallCommand() {
+    try {
+      await navigator.clipboard?.writeText(installCommand)
+      setCopiedInstall(true)
+      window.setTimeout(() => setCopiedInstall(false), 1500)
+    } catch {}
+  }
 
   useEffect(() => {
     if (!open) return
@@ -105,6 +117,29 @@ export default function SettingsDialog({
               ? `Connected to the Medeia API. ${pluginCount} plugins loaded.${authRequired ? ' Token required.' : ''}`
               : 'Not connected. Start the Medeia API (python run_api.py --start) and make sure plugin.api.enabled is set.'}
           </Alert>
+          {!online ? (
+            <Box>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.75 }}>
+                No API checkout yet? Paste this into a terminal to install it with Python (no clone needed):
+              </Typography>
+              <Box
+                sx={{
+                  p: 1.25,
+                  borderRadius: 1,
+                  bgcolor: 'rgba(0,0,0,0.25)',
+                  fontFamily: 'monospace',
+                  fontSize: 11.5,
+                  wordBreak: 'break-all',
+                  userSelect: 'all',
+                }}
+              >
+                {installCommand}
+              </Box>
+              <Button size="small" sx={{ mt: 0.75 }} onClick={() => void copyInstallCommand()}>
+                {copiedInstall ? 'Copied' : 'Copy install command'}
+              </Button>
+            </Box>
+          ) : null}
           <TextField
             label="API URL"
             placeholder="http://host:8765"
