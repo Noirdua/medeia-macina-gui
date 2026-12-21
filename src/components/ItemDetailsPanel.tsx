@@ -6,6 +6,7 @@ import {
   Divider,
   IconButton,
   Link,
+  MenuItem,
   Paper,
   Stack,
   TextField,
@@ -15,7 +16,7 @@ import {
 import { MenuBook as MenuBookIcon, PlayArrow as PlayArrowIcon } from '@mui/icons-material'
 import MpvMediaLink, { type PlaybackMeta } from './MpvMediaLink'
 import { isLocalPath } from '../lib/api'
-import type { ItemDetails, ResultTable } from '../types'
+import type { ItemDetails, PluginInfo, ResultTable } from '../types'
 
 type Props = {
   table: ResultTable & { details: ItemDetails }
@@ -59,6 +60,16 @@ type Props = {
   setEditingTag: React.Dispatch<React.SetStateAction<string>>
   tagDraft: string
   setTagDraft: React.Dispatch<React.SetStateAction<string>>
+  storePlugins: PluginInfo[]
+  pipePlugin: string
+  handlePipePluginChange: (name: string) => void
+  pipeInstances: string[]
+  pipeInstance: string
+  setPipeInstance: React.Dispatch<React.SetStateAction<string>>
+  pipeTagsAllowed: boolean
+  pipeTags: string
+  setPipeTags: React.Dispatch<React.SetStateAction<string>>
+  copyCurrentItem: () => void | Promise<void>
 }
 
 export default function ItemDetailsPanel({
@@ -103,7 +114,26 @@ export default function ItemDetailsPanel({
   setEditingTag,
   tagDraft,
   setTagDraft,
+  storePlugins,
+  pipePlugin,
+  handlePipePluginChange,
+  pipeInstances,
+  pipeInstance,
+  setPipeInstance,
+  pipeTagsAllowed,
+  pipeTags,
+  setPipeTags,
+  copyCurrentItem,
 }: Props) {
+  const copyTargetHash = String(table.details?.target?.hash || '').trim()
+  const copyTargetInstance = String(table.details?.target?.instance || '').trim()
+  const copyPath = String(
+    table.details?.capabilities?.file_path
+    || table.details?.fields?.find((field) => field.label === 'Path')?.value
+    || '',
+  ).trim()
+  const canCopyItem = Boolean(copyTargetHash || copyTargetInstance || copyPath)
+  const copyDestinationLabel = `${pipePlugin || 'plugin'}${pipeInstance ? ` / ${pipeInstance}` : ''}`
   return (
     <Paper variant="outlined" sx={{ p: 2, mb: hasTable ? 2 : 0 }}>
       <Stack direction="row" spacing={1} sx={{ justifyContent: 'space-between', alignItems: 'flex-start', mb: 1.5 }}>
@@ -284,6 +314,71 @@ export default function ItemDetailsPanel({
           </React.Fragment>
         ) : null}
       </Box>
+
+      {canCopyItem && storePlugins.length ? (
+        <Paper variant="outlined" sx={{ p: 1.5, mt: 1.5 }}>
+          <Typography variant="subtitle2" sx={{ mb: 0.75 }}>
+            Copy / add to plugin instance
+          </Typography>
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.25 }}>
+            Copy this file from its current storage into another configured plugin instance.
+          </Typography>
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+            <TextField
+              select
+              size="small"
+              label="Destination plugin"
+              value={storePlugins.some((item) => item.name === pipePlugin) ? pipePlugin : ''}
+              onChange={(event) => handlePipePluginChange(event.target.value)}
+              sx={{ minWidth: 190 }}
+            >
+              <MenuItem value="">Choose plugin…</MenuItem>
+              {storePlugins.map((item) => (
+                <MenuItem key={item.name} value={item.name}>{item.label ? `${item.name} — ${item.label}` : item.name}</MenuItem>
+              ))}
+            </TextField>
+            {pipeInstances.length ? (
+              <TextField
+                select
+                size="small"
+                label="Destination instance"
+                value={pipeInstances.includes(pipeInstance) ? pipeInstance : ''}
+                onChange={(event) => setPipeInstance(event.target.value)}
+                sx={{ minWidth: 170 }}
+              >
+                <MenuItem value="">Choose instance…</MenuItem>
+                {pipeInstances.map((name) => (
+                  <MenuItem key={name} value={name}>{name}</MenuItem>
+                ))}
+              </TextField>
+            ) : null}
+            <Button
+              variant="contained"
+              disabled={
+                !online
+                || busy === 'run'
+                || !pipePlugin
+                || (pipeInstances.length > 0 && !pipeInstance.trim())
+              }
+              onClick={() => void copyCurrentItem()}
+            >
+              {busy === 'run' ? 'Copying…' : 'Add to instance'}
+            </Button>
+          </Stack>
+          {pipeTagsAllowed ? (
+            <TextField
+              size="small"
+              label={`Tags to apply in ${copyDestinationLabel} (optional)`}
+              placeholder="type:book, author:…"
+              value={pipeTags}
+              onChange={(event) => setPipeTags(event.target.value)}
+              helperText="Comma-separated tags applied in the destination after copying."
+              fullWidth
+              sx={{ mt: 1.25 }}
+            />
+          ) : null}
+        </Paper>
+      ) : null}
 
       {urlEditable && urlEditing ? (
         <Paper variant="outlined" sx={{ p: 1.5, mt: 1.5 }}>

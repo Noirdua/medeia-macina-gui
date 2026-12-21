@@ -18,6 +18,7 @@ import {
   Typography,
 } from '@mui/material'
 import { authHeaders, formatBytes } from '../lib/api'
+import TorrentManagerPanel from './TorrentManagerPanel'
 import type { PluginTool, PluginToolData } from '../types'
 
 type Props = {
@@ -136,7 +137,7 @@ export default function ToolsDialog({ open, onClose, apiUrl, token, online }: Pr
   const resultEntries = Object.entries(result?.data || {}).filter(([key, value]) => key !== 'files' && value !== '' && value !== null && value !== undefined)
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
+    <Dialog open={open} onClose={onClose} maxWidth={selected?.ui === 'torrent-manager' ? 'lg' : 'md'} fullWidth>
       <DialogTitle>Plugin tools</DialogTitle>
       <DialogContent dividers sx={{ p: 0 }}>
         {!online ? <Alert severity="warning" sx={{ m: 2 }}>Connect to the Medeia API first.</Alert> : null}
@@ -174,6 +175,16 @@ export default function ToolsDialog({ open, onClose, apiUrl, token, online }: Pr
                     {selected.plugin_label || selected.plugin}
                   </Typography>
                 </Box>
+                {selected.ui === 'torrent-manager' ? (
+                  <TorrentManagerPanel
+                    apiUrl={apiUrl}
+                    token={token}
+                    online={online}
+                    tool={selected}
+                    active={open}
+                  />
+                ) : (
+                  <>
                 {error ? <Alert severity="error">{error}</Alert> : null}
                 {result ? (
                   <Alert severity="success">
@@ -287,6 +298,8 @@ export default function ToolsDialog({ open, onClose, apiUrl, token, online }: Pr
                     </Stack>
                   </Box>
                 ) : null}
+                  </>
+                )}
               </Stack>
             ) : (
               <Typography variant="body2" color="text.secondary">Choose a tool.</Typography>
@@ -298,18 +311,20 @@ export default function ToolsDialog({ open, onClose, apiUrl, token, online }: Pr
         <Button onClick={() => void loadTools()} disabled={!online || loading}>Reload</Button>
         <Box sx={{ flex: 1 }} />
         <Button onClick={onClose}>Close</Button>
-        <Button
-          variant="contained"
-          onClick={() => void runTool()}
-          disabled={
-            !selected
-            || !online
-            || running
-            || selected.fields.some((field) => field.required && !(inputs[field.key] || '').trim())
-          }
-        >
-          {running ? 'Running…' : (selected?.submit_label || 'Run')}
-        </Button>
+        {selected?.ui !== 'torrent-manager' ? (
+          <Button
+            variant="contained"
+            onClick={() => void runTool()}
+            disabled={
+              !selected
+              || !online
+              || running
+              || selected.fields.some((field) => field.required && !(inputs[field.key] || '').trim())
+            }
+          >
+            {running ? 'Running…' : (selected?.submit_label || 'Run')}
+          </Button>
+        ) : null}
       </DialogActions>
     </Dialog>
   )

@@ -107,6 +107,9 @@ export default function MedeiaPage() {
   const [uploadTargetFields, setUploadTargetFields] = useState<UploadTargetField[]>([])
   const [uploadTargetValues, setUploadTargetValues] = useState<Record<string, string>>({})
   const [uploadTargetsLoading, setUploadTargetsLoading] = useState(false)
+  const [probeTargetFields, setProbeTargetFields] = useState<UploadTargetField[]>([])
+  const [probeTargetValues, setProbeTargetValues] = useState<Record<string, string>>({})
+  const [probeTargetsLoading, setProbeTargetsLoading] = useState(false)
   const [submissionNotice, setSubmissionNotice] = useState('')
   const [command, setCommand] = useState('')
   const [table, setTable] = useState<ResultTable | null>(null)
@@ -263,6 +266,49 @@ export default function MedeiaPage() {
       controller.abort()
     }
   }, [action, plugin, instance, online, apiUrl, token])
+
+  useEffect(() => {
+    if (!probe || !online || !probePlugin) {
+      setProbeTargetFields([])
+      setProbeTargetValues({})
+      setProbeTargetsLoading(false)
+      return
+    }
+    const controller = new AbortController()
+    let cancelled = false
+    setProbeTargetsLoading(true)
+    const params = new URLSearchParams({ plugin: probePlugin, instance: probeInstance || '' })
+    fetch(`${apiUrl.replace(/\/+$/, '')}/upload/fields?${params.toString()}`, {
+      headers: authHeaders(token),
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        const data = await response.json().catch(() => ({}))
+        if (!response.ok || data.ok === false) throw new Error(data.error || 'Could not load destination fields.')
+        const fields: UploadTargetField[] = Array.isArray(data.fields) ? data.fields : []
+        if (cancelled) return
+        setProbeTargetFields(fields)
+        setProbeTargetValues((prev) => {
+          const next: Record<string, string> = {}
+          for (const field of fields) {
+            next[field.key] = prev[field.key] ?? (field.default === undefined || field.default === null ? '' : String(field.default))
+          }
+          return next
+        })
+      })
+      .catch((err) => {
+        if (cancelled || (err instanceof DOMException && err.name === 'AbortError')) return
+        setProbeTargetFields([])
+        setProbeTargetValues({})
+      })
+      .finally(() => {
+        if (!cancelled) setProbeTargetsLoading(false)
+      })
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
+  }, [probe, probePlugin, probeInstance, online, apiUrl, token])
 
   useEffect(() => {
     if (!online) {
@@ -459,35 +505,62 @@ export default function MedeiaPage() {
 
   async function runProbeDownload() {
     if (!probe || !probeFormat) return
-    const quoted = (value: string) => `"${value.replace(/"/g, '')}"`
+    const missingTargetField = probeTargetFields.find(
+      (field) => field.required && !String(probeTargetValues[field.key] || '').trim(),
+    )
+    if (missingTargetField) {
+      setError(`${missingTargetField.label || missingTargetField.key} is required for ${probePlugin} downloads.`)
+      return
+    }
     const selectedFormat = probe.formats?.find((row) => row.id === probeFormat)
     const targetInstances = instancesFor(probePlugin)
     const tagsAllowed = Boolean(plugins.find((item) => item.name === probePlugin)?.supports_tags)
-    let nextCommand: string
+    const targetQuery = Object.entries(probeTargetValues)
+      .filter(([key, value]) => key.trim() && String(value || '').trim())
+      .map(([key, value]) => {
+        const text = String(value).trim()
+        const formatted = /[\s,"\[\]]/.test(text) ? `"${text.replace(/"/g, '')}"` : text
+        return `${key}:${formatted}`
+      })
+      .join(',')
+    const tokens: string[] = []
     if (probeFormat === '__screenshot__') {
       const shotUrl = probe.url || url
-      nextCommand = `file -screenshot ${quoted(shotUrl)} -query ${quoted('format:webp mode:full')} | file -add -plugin ${quoted(probePlugin)}`
+      tokens.push('file', '-screenshot', shotUrl, '-query', 'format:webp mode:full')
+      tokens.push('|', 'file', '-add', '-plugin', probePlugin)
     } else if (probeFormat === '__borrow__') {
       const borrowSourceUrl = probe.read_url || probe.url || url
+      tokens.push('file', '-download', '-url', borrowSourceUrl)
       const quality = probeOptions.quality
-      const queryArg = quality ? ` -query ${quoted(`quality:${quality}`)}` : ''
-      nextCommand = `file -download -url ${quoted(borrowSourceUrl)}${queryArg} -plugin ${quoted(probe.plugin || 'archiveorg')} | file -add -plugin ${quoted(probePlugin)}`
+      if (quality) tokens.push('-query', `quality:${quality}`)
+      tokens.push('-plugin', probe.plugin || 'archiveorg', '|', 'file', '-add', '-plugin', probePlugin)
     } else if (selectedFormat?.url) {
       const sourceUrl = selectedFormat.url || probe.url || url
       const downloadPlugin = probe.download_plugin !== undefined ? probe.download_plugin : (probe.plugin || 'ytdlp')
-      const pluginArg = downloadPlugin && downloadPlugin !== 'direct' ? ` -plugin ${quoted(downloadPlugin)}` : ''
-      nextCommand = `file -download -url ${quoted(sourceUrl)}${pluginArg} | file -add -plugin ${quoted(probePlugin)}`
+      tokens.push('file', '-download', '-url', sourceUrl)
+      if (downloadPlugin && downloadPlugin !== 'direct') tokens.push('-plugin', downloadPlugin)
+      tokens.push('|', 'file', '-add', '-plugin', probePlugin)
     } else {
       const sourceUrl = probe.url || url
-      nextCommand = `file -download -url ${quoted(sourceUrl)} -query ${quoted(`format:${probeFormat}`)} -plugin ytdlp | file -add -plugin ${quoted(probePlugin)}`
+      tokens.push(
+        'file', '-download', '-url', sourceUrl,
+        '-query', `format:${probeFormat}`,
+        '-plugin', 'ytdlp',
+        '|', 'file', '-add', '-plugin', probePlugin,
+      )
     }
-    if (targetInstances.length > 0) nextCommand += ` -instance ${quoted(probeInstance)}`
+    if (targetInstances.length > 0) tokens.push('-instance', probeInstance)
+    if (targetQuery) tokens.push('-query', targetQuery)
     const tags = tagsAllowed
       ? probeTags.split(/[\n,]/).map((value) => value.trim()).filter(Boolean)
       : []
     if (tags.length && targetInstances.length > 0) {
-      nextCommand += ` | metadata -add -instance ${quoted(probeInstance)} -tag ${quoted(tags.join(','))}`
+      tokens.push('|', 'metadata', '-add', '-instance', probeInstance, '-tag', tags.join(','))
     }
+    const quoteToken = (token: string) => (
+      token === '|' ? '|' : /[\s"|]/.test(token) ? `"${token.replace(/"/g, '')}"` : token
+    )
+    const nextCommand = tokens.map(quoteToken).join(' ')
     const formatLabel = selectedFormat?.label || selectedFormat?.id || probeFormat
     const destinationLabel = `${probePlugin}${targetInstances.length > 0 && probeInstance ? ` / ${probeInstance}` : ''}`
     setProbe(null)
@@ -501,7 +574,7 @@ export default function MedeiaPage() {
     setBusy('run')
     setError('')
     try {
-      const start = await postApi(apiUrl, '/run', { command: nextCommand }, token)
+      const start = await postApi(apiUrl, '/run', { command: nextCommand, tokens }, token)
       registerJob(start as JobSnapshot)
     } catch (err) {
       setSubmissionNotice('')
@@ -942,6 +1015,32 @@ export default function MedeiaPage() {
     }
   }
 
+  async function copyCurrentItem() {
+    if (!pipePlugin) return
+    setBusy('run')
+    setError('')
+    try {
+      const tags = pipeTagsAllowed
+        ? pipeTags.split(/[\n,]/).map((value) => value.trim()).filter(Boolean)
+        : []
+      const start = await postApi(apiUrl, '/pipe', {
+        index: 1,
+        action: 'add',
+        plugin: pipePlugin,
+        instance: pipeInstance,
+        tags,
+      }, token)
+      registerJob(start as JobSnapshot)
+      const destination = `${pipePlugin || 'plugin'}${pipeInstance ? ` / ${pipeInstance}` : ''}`
+      setSubmissionNotice(`Copy submitted: ${detailTitle || 'current item'} → ${destination}. Track progress at the bottom of the page.`)
+      setPipeTags('')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy('')
+    }
+  }
+
   const playInMpv = useCallback(async (path: string, meta?: PlaybackMeta) => {
     if (!online || busy === 'mpv') return
     setBusy('mpv')
@@ -1224,9 +1323,11 @@ export default function MedeiaPage() {
   const hasTable = Boolean(table?.columns?.length && !table?.details?.fields?.length)
   const pipeInstances = instancesFor(pipePlugin)
   const storePlugins = plugins.filter((item) => (
-    item.name === 'hydrusnetwork'
-    || item.name === 'local'
-    || (item.cmdlets || []).includes('add-file')
+    isConfiguredPlugin(item)
+    && (item.supports_upload ?? (item.cmdlets || []).includes('add-file'))
+    && (item.name === 'hydrusnetwork'
+      || item.name === 'local'
+      || (item.cmdlets || []).includes('add-file'))
   ))
   const selectableTable = Boolean(table?.actions?.some((action) => action.pipe || action.needs_destination))
   const bulkTagEditable = Boolean(table?.bulk?.tags)
@@ -1243,7 +1344,7 @@ export default function MedeiaPage() {
           : (bulkUrlEditable ? 'urls' : 'tags')
   )
   const rowSelectable = selectableTable || bulkActionsEditable
-  const showDestinationPanel = selectableTable && selectedIndices.length > 0
+  const showDestinationPanel = rowSelectable && selectedIndices.length > 0
   const showBulkActionPanel = bulkActionsEditable && selectedIndices.length > 0
   const bulkModeCount = Number(bulkTagEditable) + Number(bulkUrlEditable) + Number(bulkTagEditable)
   const allRowsSelected = Boolean(table?.rows?.length && table.rows.every((_, index) => selectedRows.has(index + 1)))
@@ -1446,6 +1547,10 @@ export default function MedeiaPage() {
             probeTagsAllowed={probeTagsAllowed}
             probeTags={probeTags}
             setProbeTags={setProbeTags}
+            probeTargetFields={probeTargetFields}
+            probeTargetValues={probeTargetValues}
+            setProbeTargetValues={setProbeTargetValues}
+            probeTargetsLoading={probeTargetsLoading}
           />
         ) : null}
 
@@ -1505,6 +1610,16 @@ export default function MedeiaPage() {
                 setEditingTag={setEditingTag}
                 tagDraft={tagDraft}
                 setTagDraft={setTagDraft}
+                storePlugins={storePlugins}
+                pipePlugin={pipePlugin}
+                handlePipePluginChange={handlePipePluginChange}
+                pipeInstances={pipeInstances}
+                pipeInstance={pipeInstance}
+                setPipeInstance={setPipeInstance}
+                pipeTagsAllowed={pipeTagsAllowed}
+                pipeTags={pipeTags}
+                setPipeTags={setPipeTags}
+                copyCurrentItem={copyCurrentItem}
               />
             ) : null}
 

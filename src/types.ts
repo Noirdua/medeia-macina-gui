@@ -296,6 +296,7 @@ export type PluginTool = {
   label: string
   description: string
   submit_label: string
+  ui?: string
   fields: PluginToolField[]
   history?: boolean
   history_entries?: Array<Record<string, unknown>>

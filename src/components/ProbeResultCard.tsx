@@ -1,6 +1,7 @@
 import React from 'react'
 import {
   Alert,
+  Autocomplete,
   Box,
   Button,
   Card,
@@ -22,7 +23,7 @@ import {
   Typography,
 } from '@mui/material'
 import { formatBytes } from '../lib/api'
-import type { PluginInfo, Probe, ProbeField } from '../types'
+import type { PluginInfo, Probe, ProbeField, UploadTargetField } from '../types'
 
 type ProbeFormatRow = {
   id: string
@@ -30,6 +31,7 @@ type ProbeFormatRow = {
   format?: string
   ext?: string
   size?: number
+  size_estimated?: boolean
   kind?: string
   resolution?: string
   source?: string
@@ -73,6 +75,10 @@ type Props = {
   probeTagsAllowed: boolean
   probeTags: string
   setProbeTags: React.Dispatch<React.SetStateAction<string>>
+  probeTargetFields: UploadTargetField[]
+  probeTargetValues: Record<string, string>
+  setProbeTargetValues: React.Dispatch<React.SetStateAction<Record<string, string>>>
+  probeTargetsLoading: boolean
 }
 
 export default function ProbeResultCard({
@@ -107,7 +113,19 @@ export default function ProbeResultCard({
   probeTagsAllowed,
   probeTags,
   setProbeTags,
+  probeTargetFields,
+  probeTargetValues,
+  setProbeTargetValues,
+  probeTargetsLoading,
 }: Props) {
+  const formatProbeSize = (row: ProbeFormatRow) => {
+    const size = Number(row.size) || 0
+    if (!size) return '—'
+    return `${row.size_estimated ? '~' : ''}${formatBytes(size)}`
+  }
+  const missingRequiredTargetField = probeTargetFields.find(
+    (field) => field.required && !String(probeTargetValues[field.key] || '').trim(),
+  )
   return (
     <Card sx={{ mb: 2 }}>
       <CardContent sx={{ p: { xs: 2, md: 2.5 } }}>
@@ -353,7 +371,7 @@ export default function ProbeResultCard({
                             <TableCell sx={{ wordBreak: 'break-all' }}>{row.label || row.id}</TableCell>
                             <TableCell>{row.format || row.type_label || kindLabel(row.kind)}</TableCell>
                             <TableCell>{row.ext || '—'}</TableCell>
-                            <TableCell>{row.id === '__borrow__' || !Number(row.size) ? '—' : formatBytes(Number(row.size) || 0)}</TableCell>
+                            <TableCell>{row.id === '__borrow__' ? '—' : formatProbeSize(row)}</TableCell>
                             <TableCell>{row.source}</TableCell>
                           </>
                         ) : (
@@ -362,7 +380,7 @@ export default function ProbeResultCard({
                             <TableCell>{kindLabel(row.kind)}</TableCell>
                             <TableCell>{row.ext}</TableCell>
                             <TableCell>{row.resolution}</TableCell>
-                            <TableCell>{formatBytes(Number(row.size) || 0)}</TableCell>
+                            <TableCell>{formatProbeSize(row)}</TableCell>
                             <TableCell>{row.vcodec}</TableCell>
                             <TableCell>{row.acodec}</TableCell>
                           </>
@@ -384,7 +402,7 @@ export default function ProbeResultCard({
                 {selectedProbeFormat
                   ? selectedProbeFormat.id === '__borrow__'
                     ? 'Selected: Borrow & download via Archive.org — requires configured Archive.org credentials.'
-                    : `Selected format ${selectedProbeFormat.label || selectedProbeFormat.id} — ${selectedProbeFormat.format || kindLabel(selectedProbeFormat.kind)} (${selectedProbeFormat.ext || 'file'}${selectedProbeFormat.resolution && selectedProbeFormat.resolution !== selectedProbeFormat.format ? `, ${selectedProbeFormat.resolution}` : ''})`
+                    : `Selected format ${selectedProbeFormat.label || selectedProbeFormat.id} — ${selectedProbeFormat.format || kindLabel(selectedProbeFormat.kind)} (${selectedProbeFormat.ext || 'file'}${selectedProbeFormat.resolution && selectedProbeFormat.resolution !== selectedProbeFormat.format ? `, ${selectedProbeFormat.resolution}` : ''}${selectedProbeFormat.size ? `, ${formatProbeSize(selectedProbeFormat)}` : ''})`
                   : 'Select a format row above, then choose where to store it.'}
               </Typography>
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
@@ -400,7 +418,15 @@ export default function ProbeResultCard({
                 ) : null}
                 <Button
                   variant="contained"
-                  disabled={!online || busy === 'run' || !probeFormat || !probePlugin || (probeInstances.length > 0 && !probeInstance.trim())}
+                  disabled={
+                    !online
+                    || busy === 'run'
+                    || probeTargetsLoading
+                    || !probeFormat
+                    || !probePlugin
+                    || (probeInstances.length > 0 && !probeInstance.trim())
+                    || Boolean(missingRequiredTargetField)
+                  }
                   onClick={() => void runProbeDownload()}
                 >
                   {busy === 'run'
@@ -412,6 +438,60 @@ export default function ProbeResultCard({
                         : 'Download'}
                 </Button>
               </Stack>
+              {probeTargetsLoading && !probeTargetFields.length ? (
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.25 }}>
+                  Loading destination options…
+                </Typography>
+              ) : null}
+              {probeTargetFields.length ? (
+                <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1.5, mt: 1.5 }}>
+                  {probeTargetFields.map((field) => {
+                    const label = `${field.label || field.key}${field.required ? ' *' : ''}`
+                    const value = probeTargetValues[field.key] || ''
+                    const update = (next: string) => setProbeTargetValues((prev) => ({ ...prev, [field.key]: next }))
+                    if (field.choices?.length) {
+                      return (
+                        <Autocomplete
+                          key={field.key}
+                          freeSolo
+                          options={field.choices}
+                          value={value}
+                          inputValue={value}
+                          onChange={(_, next) => update(String(next || ''))}
+                          onInputChange={(_, next) => update(next)}
+                          renderInput={(params) => (
+                            <TextField
+                              {...params}
+                              size="small"
+                              label={label}
+                              placeholder={field.placeholder || ''}
+                              helperText={field.help || undefined}
+                              required={field.required}
+                            />
+                          )}
+                        />
+                      )
+                    }
+                    return (
+                      <TextField
+                        key={field.key}
+                        size="small"
+                        label={label}
+                        placeholder={field.placeholder || ''}
+                        value={value}
+                        onChange={(event) => update(event.target.value)}
+                        helperText={field.help || undefined}
+                        required={field.required}
+                      />
+                    )
+                  })}
+                </Box>
+              ) : null}
+              {missingRequiredTargetField ? (
+                <Typography variant="caption" color="warning.main" sx={{ display: 'block', mt: 1 }}>
+                  {missingRequiredTargetField.label || missingRequiredTargetField.key} is required for this destination.
+                </Typography>
+              ) : null}
               {probeTagsAllowed ? (
                 <TextField
                   size="small"

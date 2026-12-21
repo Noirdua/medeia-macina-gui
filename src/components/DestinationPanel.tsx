@@ -51,7 +51,7 @@ export default function DestinationPanel({
             <Typography variant="subtitle2">
               {anyNeedsDestination
                 ? `Download ${selectedIndices.length} selected row${selectedIndices.length === 1 ? '' : 's'} to`
-                : `Add ${selectedIndices.length} selected row${selectedIndices.length === 1 ? '' : 's'} to store`}
+                : `Copy / add ${selectedIndices.length} selected row${selectedIndices.length === 1 ? '' : 's'} to instance`}
             </Typography>
             {selectedIndices.map((rowIndex) => (
               <Chip
@@ -68,7 +68,7 @@ export default function DestinationPanel({
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
           {anyNeedsDestination
             ? 'Choose where the downloaded files should go. The provider download is added to that destination.'
-            : 'Choose a store plugin and instance.'}
+            : 'Choose a destination plugin and instance. The selected files are copied from their current storage into that destination.'}
         </Typography>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
           <TextField select size="small" label="Plugin" value={pipePlugin} onChange={(event) => handlePipePluginChange(event.target.value)} sx={{ minWidth: 200 }}>
@@ -86,7 +86,7 @@ export default function DestinationPanel({
             disabled={busy === 'run' || !pipePlugin || (pipeInstances.length > 0 && !pipeInstance.trim())}
             onClick={() => void runPipe()}
           >
-            {busy === 'run' ? 'Running…' : anyNeedsDestination ? 'Download' : 'Add'}
+            {busy === 'run' ? 'Running…' : anyNeedsDestination ? 'Download' : (pipeInstance ? 'Add to instance' : 'Add to store')}
           </Button>
         </Stack>
         {pipeTagsAllowed ? (
