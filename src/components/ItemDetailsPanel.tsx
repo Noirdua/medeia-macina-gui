@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useState } from 'react'
 import {
   Autocomplete,
   Box,
@@ -14,9 +14,10 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material'
-import { MenuBook as MenuBookIcon, PlayArrow as PlayArrowIcon } from '@mui/icons-material'
+import { Check as CheckIcon, ContentCopy as ContentCopyIcon, MenuBook as MenuBookIcon, PlayArrow as PlayArrowIcon } from '@mui/icons-material'
 import MpvMediaLink, { type PlaybackMeta } from './MpvMediaLink'
 import { isLocalPath } from '../lib/api'
+import { hasActiveTextSelection } from '../lib/api'
 import type { ItemDetails, PluginInfo, ResultTable, UploadTargetField } from '../types'
 
 type Props = {
@@ -150,6 +151,30 @@ export default function ItemDetailsPanel({
   ).trim()
   const canCopyItem = Boolean(copyTargetHash || copyTargetInstance || copyPath)
   const copyDestinationLabel = `${pipePlugin || 'plugin'}${pipeInstance ? ` / ${pipeInstance}` : ''}`
+  const [copiedTags, setCopiedTags] = useState(false)
+  const allTagStrings = [
+    ...(table.details?.tag_groups || []).flatMap((group) => (group.values || []).map((value) => `${group.namespace}:${value}`)),
+    ...(table.details?.tags || []),
+  ]
+  const copyAllTags = async () => {
+    const text = allTagStrings.join(', ')
+    if (!text) return
+    try {
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text)
+      else {
+        const area = document.createElement('textarea')
+        area.value = text
+        area.style.position = 'fixed'
+        area.style.opacity = '0'
+        document.body.appendChild(area)
+        area.select()
+        document.execCommand('copy')
+        document.body.removeChild(area)
+      }
+      setCopiedTags(true)
+      window.setTimeout(() => setCopiedTags(false), 1400)
+    } catch {}
+  }
   return (
     <Paper variant="outlined" sx={{ p: 2, mb: hasTable ? 2 : 0 }}>
       <Stack direction="row" spacing={1} sx={{ justifyContent: 'space-between', alignItems: 'flex-start', mb: 1.5 }}>
@@ -225,10 +250,22 @@ export default function ItemDetailsPanel({
                   ) : field.label === 'Path' && bookReaderAvailable && detailBookTarget ? (
                     <Tooltip title="Open in ebook reader">
                       <Link
-                        component="button"
-                        type="button"
-                        onClick={(event) => { event.preventDefault(); void openBook(String(field.value), detailPlaybackMeta) }}
-                        sx={{ wordBreak: 'break-all', textAlign: 'left' }}
+                        component="span"
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`Open ${String(field.value)} in ebook reader`}
+                        onClick={(event) => {
+                          if (hasActiveTextSelection()) return
+                          event.preventDefault()
+                          void openBook(String(field.value), detailPlaybackMeta)
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault()
+                            void openBook(String(field.value), detailPlaybackMeta)
+                          }
+                        }}
+                        sx={{ wordBreak: 'break-all', textAlign: 'left', userSelect: 'text' }}
                       >
                         {field.value}
                       </Link>
@@ -522,6 +559,18 @@ export default function ItemDetailsPanel({
       ) : null}
 
       {table.details.tag_groups?.length || table.details.tags?.length ? <Divider sx={{ my: 2 }} /> : null}
+      {allTagStrings.length ? (
+        <Stack direction="row" spacing={1} sx={{ mb: 1, alignItems: 'center', justifyContent: 'space-between' }}>
+          <Typography variant="subtitle2">Tags</Typography>
+          <Button
+            size="small"
+            startIcon={copiedTags ? <CheckIcon fontSize="small" /> : <ContentCopyIcon fontSize="small" />}
+            onClick={() => void copyAllTags()}
+          >
+            {copiedTags ? 'Copied' : 'Copy tags'}
+          </Button>
+        </Stack>
+      ) : null}
       {table.details.tag_groups?.map((group) => (
         <Stack key={group.namespace} direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 1.25, alignItems: 'center' }}>
           <Typography variant="caption" sx={{ minWidth: 92, fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: 0.4 }}>
@@ -534,6 +583,7 @@ export default function ItemDetailsPanel({
                 key={full}
                 size="small"
                 label={value}
+                sx={{ userSelect: 'text', WebkitUserSelect: 'text' }}
                 onClick={tagEditable ? () => { setEditingTag(full); setTagDraft(full) } : undefined}
                 onDelete={tagEditable ? () => void editTags('delete', [full]) : undefined}
               />
@@ -549,6 +599,7 @@ export default function ItemDetailsPanel({
               size="small"
               variant="outlined"
               label={tag}
+              sx={{ userSelect: 'text', WebkitUserSelect: 'text' }}
               onClick={tagEditable ? () => { setEditingTag(tag); setTagDraft(tag) } : undefined}
               onDelete={tagEditable ? () => void editTags('delete', [tag]) : undefined}
             />

@@ -178,3 +178,11 @@ export async function postApi(base: string, path: string, body: unknown, token: 
   }
   return data
 }
+
+export function hasActiveTextSelection(): boolean {
+  try {
+    return Boolean(window.getSelection()?.toString().trim())
+  } catch {
+    return false
+  }
+}

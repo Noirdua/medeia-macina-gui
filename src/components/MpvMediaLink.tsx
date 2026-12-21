@@ -1,5 +1,5 @@
 import { Link, Tooltip } from '@mui/material'
-import { fileViewUrl, isLocalPath, isMpvPlayableTarget } from '../lib/api'
+import { fileViewUrl, hasActiveTextSelection, isLocalPath, isMpvPlayableTarget } from '../lib/api'
 
 export type PlaybackMeta = {
   title?: string
@@ -25,10 +25,22 @@ export default function MpvMediaLink({ path, meta, apiUrl, token, online, availa
     return (
       <Tooltip title="Play in mpv">
         <Link
-          component="button"
-          type="button"
-          onClick={(event) => { event.preventDefault(); onPlay(path, meta) }}
-          sx={{ wordBreak: 'break-all', textAlign: 'left', cursor: busy ? 'progress' : 'pointer' }}
+          component="span"
+          role="button"
+          tabIndex={0}
+          aria-label={`Play ${path} in mpv`}
+          onClick={(event) => {
+            if (hasActiveTextSelection()) return
+            event.preventDefault()
+            onPlay(path, meta)
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault()
+              onPlay(path, meta)
+            }
+          }}
+          sx={{ wordBreak: 'break-all', textAlign: 'left', cursor: busy ? 'progress' : 'pointer', userSelect: 'text' }}
         >
           {path}
         </Link>
@@ -37,14 +49,14 @@ export default function MpvMediaLink({ path, meta, apiUrl, token, online, availa
   }
   if (isLocalPath(path)) {
     return (
-      <Link href={fileViewUrl(apiUrl, token, path)} target="_blank" rel="noreferrer" sx={{ wordBreak: 'break-all' }}>
+      <Link href={fileViewUrl(apiUrl, token, path)} target="_blank" rel="noreferrer" sx={{ wordBreak: 'break-all', userSelect: 'text' }}>
         {path}
       </Link>
     )
   }
   if (/^https?:\/\//i.test(path)) {
     return (
-      <Link href={path} target="_blank" rel="noreferrer" sx={{ wordBreak: 'break-all' }}>
+      <Link href={path} target="_blank" rel="noreferrer" sx={{ wordBreak: 'break-all', userSelect: 'text' }}>
         {path}
       </Link>
     )

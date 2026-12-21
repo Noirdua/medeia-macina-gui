@@ -22,6 +22,8 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material'
+import { alpha, useTheme } from '@mui/material/styles'
+import { hasActiveTextSelection } from '../lib/api'
 import { formatBytes } from '../lib/api'
 import type { PluginInfo, Probe, ProbeField, UploadTargetField } from '../types'
 
@@ -118,6 +120,9 @@ export default function ProbeResultCard({
   setProbeTargetValues,
   probeTargetsLoading,
 }: Props) {
+  const theme = useTheme()
+  const selectedRowBg = alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.30 : 0.16)
+  const selectedRowHoverBg = alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.42 : 0.24)
   const formatProbeSize = (row: ProbeFormatRow) => {
     const size = Number(row.size) || 0
     if (!size) return '—'
@@ -173,7 +178,7 @@ export default function ProbeResultCard({
                       key={edition.edition_id}
                       hover
                       selected={Boolean(edition.current)}
-                      onClick={() => { if (edition.url) void runProbe(edition.url) }}
+                      onClick={() => { if (hasActiveTextSelection()) return; if (edition.url) void runProbe(edition.url) }}
                       sx={{ cursor: edition.url ? 'pointer' : 'default' }}
                     >
                       <TableCell padding="checkbox" onClick={(event) => event.stopPropagation()}>
@@ -352,11 +357,11 @@ export default function ProbeResultCard({
                         key={row.id}
                         hover
                         selected={selected}
-                        onClick={() => setProbeFormat(row.id)}
+                        onClick={() => { if (hasActiveTextSelection()) return; setProbeFormat(row.id) }}
                         sx={{
                           cursor: 'pointer',
-                          '&.Mui-selected': { bgcolor: 'rgba(79,156,249,0.16)' },
-                          '&.Mui-selected:hover': { bgcolor: 'rgba(79,156,249,0.22)' },
+                          '&.Mui-selected': { bgcolor: selectedRowBg },
+                          '&.Mui-selected:hover': { bgcolor: selectedRowHoverBg },
                         }}
                       >
                         <TableCell padding="checkbox" onClick={(event) => event.stopPropagation()}>

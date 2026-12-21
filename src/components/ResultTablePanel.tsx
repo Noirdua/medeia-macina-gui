@@ -1,4 +1,4 @@
-import { memo } from 'react'
+import { memo, useState } from 'react'
 import {
   Button,
   Checkbox,
@@ -13,7 +13,9 @@ import {
   TableRow,
   Tooltip,
 } from '@mui/material'
-import { AddCircleOutline as AddCircleOutlineIcon } from '@mui/icons-material'
+import { AddCircleOutline as AddCircleOutlineIcon, Check as CheckIcon, ContentCopy as ContentCopyIcon } from '@mui/icons-material'
+import { alpha, useTheme } from '@mui/material/styles'
+import { hasActiveTextSelection } from '../lib/api'
 import type { ResultTable } from '../types'
 
 type Props = {
@@ -43,6 +45,34 @@ function ResultTablePanel({
   selectRow,
   renderCellValue,
 }: Props) {
+  const theme = useTheme()
+  const selectedRowBg = alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.30 : 0.16)
+  const selectedRowHoverBg = alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.42 : 0.24)
+  const [copiedCell, setCopiedCell] = useState<string | null>(null)
+
+  const copyCellText = async (key: string, text: string) => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text)
+      } else {
+        const area = document.createElement('textarea')
+        area.value = text
+        area.style.position = 'fixed'
+        area.style.opacity = '0'
+        document.body.appendChild(area)
+        area.select()
+        document.execCommand('copy')
+        document.body.removeChild(area)
+      }
+      setCopiedCell(key)
+      window.setTimeout(() => {
+        setCopiedCell((current) => (current === key ? null : current))
+      }, 1400)
+    } catch {
+      // Ignore clipboard errors (permissions etc.)
+    }
+  }
+
   return (
     <TableContainer component={Paper} variant="outlined">
       <Table size="small" stickyHeader>
@@ -75,11 +105,11 @@ function ResultTablePanel({
                 key={index}
                 hover
                 selected={selected}
-                onClick={() => { if (action?.view === 'browse') void selectRow(rowIndex) }}
+                onClick={() => { if (hasActiveTextSelection()) return; if (action?.view === 'browse') void selectRow(rowIndex) }}
                 sx={{
                   cursor: action?.view === 'browse' ? 'pointer' : 'default',
-                  '&.Mui-selected': { bgcolor: 'rgba(79,156,249,0.16)' },
-                  '&.Mui-selected:hover': { bgcolor: 'rgba(79,156,249,0.22)' },
+                  '&.Mui-selected': { bgcolor: selectedRowBg },
+                  '&.Mui-selected:hover': { bgcolor: selectedRowHoverBg },
                 }}
               >
                 {rowSelectable ? (
@@ -91,9 +121,54 @@ function ResultTablePanel({
                     />
                   </TableCell>
                 ) : null}
-                {row.map((cell, cellIndex) => (
-                  <TableCell key={cellIndex} sx={{ verticalAlign: 'top', maxWidth: 320, wordBreak: 'break-word' }}>{renderCellValue(cell, row)}</TableCell>
-                ))}
+                {row.map((cell, cellIndex) => {
+                  const cellKey = `${rowIndex}:${cellIndex}`
+                  const copyText = String(cell ?? '')
+                  const isTagsColumn = String(table.columns[cellIndex] || '').toLowerCase().includes('tag')
+                  return (
+                    <TableCell
+                      key={cellIndex}
+                      sx={{
+                        verticalAlign: 'top',
+                        maxWidth: 320,
+                        wordBreak: 'break-word',
+                        position: 'relative',
+                        pr: copyText ? 3.5 : undefined,
+                        userSelect: 'text',
+                        WebkitUserSelect: 'text',
+                        '&:hover .result-cell-copy': { opacity: 1 },
+                        '&:focus-within .result-cell-copy': { opacity: 1 },
+                      }}
+                    >
+                      {copyText ? (
+                        <Tooltip title={copiedCell === cellKey ? 'Copied' : isTagsColumn ? 'Copy tags' : 'Copy cell'}>
+                          <IconButton
+                            size="small"
+                            className="result-cell-copy"
+                            aria-label={isTagsColumn ? 'Copy tags' : 'Copy cell'}
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              void copyCellText(cellKey, copyText)
+                            }}
+                            sx={{
+                              position: 'absolute',
+                              top: 2,
+                              right: 2,
+                              p: 0.35,
+                              opacity: 0,
+                              transition: 'opacity 120ms ease',
+                            }}
+                          >
+                            {copiedCell === cellKey
+                              ? <CheckIcon sx={{ fontSize: 14 }} />
+                              : <ContentCopyIcon sx={{ fontSize: 14 }} />}
+                          </IconButton>
+                        </Tooltip>
+                      ) : null}
+                      {renderCellValue(cell, row)}
+                    </TableCell>
+                  )
+                })}
                 <TableCell align="right" sx={{ whiteSpace: 'nowrap' }} onClick={(event) => event.stopPropagation()}>
                   <Stack direction="row" spacing={0.5} sx={{ justifyContent: 'flex-end', alignItems: 'center' }}>
                     <Button

@@ -48,6 +48,7 @@ import {
   postApi,
   resultTable,
 } from '../lib/api'
+import { hasActiveTextSelection } from '../lib/api'
 import type {
   ActionInfo,
   CommandInfo,
@@ -1176,10 +1177,22 @@ export default function MedeiaPage() {
         return (
           <Tooltip title="Open in ebook reader">
             <Link
-              component="button"
-              type="button"
-              onClick={(event) => { event.preventDefault(); openBook(text, meta) }}
-              sx={{ wordBreak: 'break-all', textAlign: 'left' }}
+              component="span"
+              role="button"
+              tabIndex={0}
+              aria-label={`Open ${text} in ebook reader`}
+              onClick={(event) => {
+                if (hasActiveTextSelection()) return
+                event.preventDefault()
+                openBook(text, meta)
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  openBook(text, meta)
+                }
+              }}
+              sx={{ wordBreak: 'break-all', textAlign: 'left', userSelect: 'text' }}
             >
               {text}
             </Link>
