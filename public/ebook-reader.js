@@ -3,10 +3,11 @@ import { createTOCView } from './foliate/ui/tree.js'
 import { createMenu } from './foliate/ui/menu.js'
 import { Overlayer } from './foliate/overlayer.js'
 
-const getCSS = ({ spacing, justify, hyphenate }) => `
+const getCSS = ({ spacing, justify, hyphenate, fontScale = 100 }) => `
     @namespace epub "http://www.idpf.org/2007/ops";
     html {
         color-scheme: light dark;
+        font-size: ${Number(fontScale) || 100}%;
     }
     /* https://github.com/whatwg/html/issues/5426 */
     @media (prefers-color-scheme: dark) {
@@ -62,20 +63,154 @@ const formatContributor = contributor => Array.isArray(contributor)
     ? listFormat.format(contributor.map(formatOneContributor))
     : formatOneContributor(contributor)
 
+let readerSettings = {}
+
+const applyReaderTheme = theme => {
+    const chosen = ['light', 'dark', 'sepia'].includes(String(theme || '').toLowerCase())
+        ? String(theme).toLowerCase()
+        : (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+    document.documentElement.style.colorScheme = chosen === 'dark' ? 'dark' : 'light'
+    document.body.style.background = chosen === 'sepia' ? '#f4ecd8' : chosen === 'dark' ? '#111315' : '#ffffff'
+    document.body.style.color = chosen === 'sepia' ? '#3b2f1e' : chosen === 'dark' ? '#e6e6e6' : '#111111'
+    document.documentElement.dataset.readerTheme = chosen
+}
+
 class Reader {
     #tocView
-    style = {
-        spacing: 1.4,
-        justify: true,
-        hyphenate: true,
-    }
     annotations = new Map()
     annotationsByValue = new Map()
     closeSideBar() {
         $('#dimming-overlay').classList.remove('show')
         $('#side-bar').classList.remove('show')
     }
+    applyStyles() {
+        this.view?.renderer.setStyles?.(getCSS(this.style))
+    }
+    setFontScale(nextScale) {
+        const scale = Math.max(70, Math.min(200, Math.round(Number(nextScale) || 100)))
+        this.style.fontScale = scale
+        readerSettings.font_scale = scale
+        const label = $('#font-size-label')
+        if (label) label.textContent = `${scale}%`
+        this.applyStyles()
+    }
+    adjustFontScale(delta) {
+        this.setFontScale((Number(this.style.fontScale) || 100) + delta)
+    }
+    setBookSearchVisible(visible) {
+        const resultsWrap = $('#search-results-wrap')
+        const tocView = $('#toc-view')
+        const tocSearchWrap = $('#toc-search-wrap')
+        const tocEmpty = $('#toc-empty')
+        if (resultsWrap) resultsWrap.style.display = visible ? 'flex' : 'none'
+        if (tocView) tocView.style.display = visible ? 'none' : ''
+        if (tocSearchWrap) tocSearchWrap.style.display = visible ? 'none' : ''
+        if (visible && tocEmpty) tocEmpty.style.display = 'none'
+    }
+    clearBookSearch() {
+        this.searchGeneration = (this.searchGeneration || 0) + 1
+        if (this.searchTimer) {
+            clearTimeout(this.searchTimer)
+            this.searchTimer = null
+        }
+        try { this.view?.clearSearch?.() } catch {}
+        const results = $('#search-results')
+        if (results) results.replaceChildren()
+        this.searchGroups = new Map()
+        const status = $('#search-status')
+        if (status) status.textContent = ''
+        this.setBookSearchVisible(false)
+        const tocSearch = $('#toc-search')
+        if (tocSearch && tocSearch.value.trim()) tocSearch.dispatchEvent(new Event('input'))
+    }
+    async runBookSearch(query) {
+        const text = String(query || '').trim()
+        if (!text) {
+            this.clearBookSearch()
+            return
+        }
+        if (!this.view) return
+        const generation = (this.searchGeneration || 0) + 1
+        this.searchGeneration = generation
+        const resultsEl = $('#search-results')
+        const statusEl = $('#search-status')
+        if (resultsEl) resultsEl.replaceChildren()
+        this.searchGroups = new Map()
+        if (statusEl) statusEl.textContent = 'Searching…'
+        this.setBookSearchVisible(true)
+        try { this.view.clearSearch?.() } catch {}
+        const options = {
+            query: text,
+            matchCase: Boolean($('#search-match-case')?.checked),
+            matchWholeWords: Boolean($('#search-whole-words')?.checked),
+            matchDiacritics: Boolean($('#search-match-diacritics')?.checked),
+        }
+        let count = 0
+        try {
+            const iterator = this.view.search(options)
+            for await (const result of iterator) {
+                if (generation !== this.searchGeneration) break
+                if (result === 'done') {
+                    if (statusEl) statusEl.textContent = count
+                        ? `${count} result${count === 1 ? '' : 's'}`
+                        : 'No matches found.'
+                    break
+                }
+                if (result && typeof result.progress === 'number') {
+                    if (statusEl) statusEl.textContent = `Searching… ${Math.round(result.progress * 100)}%`
+                    continue
+                }
+                if (result?.subitems?.length) {
+                    const groupLabel = result.label || 'Results'
+                    let group = this.searchGroups.get(groupLabel)
+                    if (!group) {
+                        group = document.createElement('div')
+                        group.className = 'search-group'
+                        const heading = document.createElement('div')
+                        heading.className = 'search-group-title'
+                        heading.textContent = groupLabel
+                        group.append(heading)
+                        this.searchGroups.set(groupLabel, group)
+                        resultsEl?.append(group)
+                    }
+                    for (const subitem of result.subitems) {
+                        const excerpt = subitem.excerpt || {}
+                        const button = document.createElement('button')
+                        button.type = 'button'
+                        button.className = 'search-result'
+                        const pre = document.createElement('span')
+                        pre.textContent = excerpt.pre || ''
+                        const mark = document.createElement('mark')
+                        mark.textContent = excerpt.match || ''
+                        const post = document.createElement('span')
+                        post.textContent = excerpt.post || ''
+                        button.append(pre, mark, post)
+                        button.title = subitem.cfi || ''
+                        button.addEventListener('click', () => {
+                            this.view.goTo(subitem.cfi).catch(error => console.error(error))
+                            this.closeSideBar()
+                        })
+                        group.append(button)
+                    }
+                    count += result.subitems.length
+                    if (statusEl) statusEl.textContent = `${count} result${count === 1 ? '' : 's'}`
+                }
+            }
+        } catch (error) {
+            if (generation === this.searchGeneration && statusEl) {
+                statusEl.textContent = `Search failed: ${error?.message || error}`
+            }
+            console.error(error)
+        }
+    }
     constructor() {
+        this.style = {
+            spacing: parseFloat(readerSettings.line_spacing) || 1.4,
+            justify: readerSettings.justify_text !== false,
+            hyphenate: readerSettings.hyphenate !== false,
+            fontScale: Number(readerSettings.font_scale) || 100,
+        }
+        applyReaderTheme(readerSettings.theme)
         $('#side-bar-button').addEventListener('click', () => {
             $('#dimming-overlay').classList.add('show')
             $('#side-bar').classList.add('show')
@@ -83,6 +218,50 @@ class Reader {
         $('#dimming-overlay').addEventListener('click', () => this.closeSideBar())
 
         const menu = createMenu([
+            {
+                name: 'fontSize',
+                label: 'Font Size',
+                type: 'radio',
+                items: [
+                    ['Small (80%)', '80'],
+                    ['Normal (100%)', '100'],
+                    ['Large (120%)', '120'],
+                    ['Extra Large (140%)', '140'],
+                    ['Huge (160%)', '160'],
+                ],
+                onclick: value => this.setFontScale(Number(value)),
+            },
+            {
+                name: 'spacing',
+                label: 'Line Spacing',
+                type: 'radio',
+                items: [
+                    ['Compact (1.2)', '1.2'],
+                    ['Normal (1.4)', '1.4'],
+                    ['Relaxed (1.6)', '1.6'],
+                    ['Wide (1.8)', '1.8'],
+                ],
+                onclick: value => {
+                    this.style.spacing = parseFloat(value) || 1.4
+                    readerSettings.line_spacing = value
+                    this.applyStyles()
+                },
+            },
+            {
+                name: 'theme',
+                label: 'Theme',
+                type: 'radio',
+                items: [
+                    ['Auto', 'auto'],
+                    ['Light', 'light'],
+                    ['Dark', 'dark'],
+                    ['Sepia', 'sepia'],
+                ],
+                onclick: value => {
+                    readerSettings.theme = value
+                    applyReaderTheme(value)
+                },
+            },
             {
                 name: 'layout',
                 label: 'Layout',
@@ -93,6 +272,7 @@ class Reader {
                 ],
                 onclick: value => {
                     this.view?.renderer.setAttribute('flow', value)
+                    readerSettings.default_flow = value
                 },
             },
         ])
@@ -101,7 +281,21 @@ class Reader {
         $('#menu-button').append(menu.element)
         $('#menu-button > button').addEventListener('click', () =>
             menu.element.classList.toggle('show'))
-        menu.groups.layout.select('paginated')
+        const initialScale = String(Math.max(70, Math.min(200, Math.round(Number(this.style.fontScale) || 100))))
+        const scaleChoices = ['80', '100', '120', '140', '160']
+        const closestScale = scaleChoices.reduce((best, item) => (
+            Math.abs(Number(item) - Number(initialScale)) < Math.abs(Number(best) - Number(initialScale)) ? item : best
+        ), '100')
+        menu.groups.fontSize?.select(closestScale)
+        const spacingChoice = ['1.2', '1.4', '1.6', '1.8'].includes(String(readerSettings.line_spacing))
+            ? String(readerSettings.line_spacing) : '1.4'
+        menu.groups.spacing?.select(spacingChoice)
+        menu.groups.theme?.select(['auto', 'light', 'dark', 'sepia'].includes(readerSettings.theme) ? readerSettings.theme : 'auto')
+        menu.groups.layout.select(readerSettings.default_flow === 'scrolled' ? 'scrolled' : 'paginated')
+        const label = $('#font-size-label')
+        if (label) label.textContent = `${initialScale}%`
+        $('#font-decrease')?.addEventListener('click', () => this.adjustFontScale(-10))
+        $('#font-increase')?.addEventListener('click', () => this.adjustFontScale(10))
     }
     async open(file) {
         this.view = document.createElement('foliate-view')
@@ -117,6 +311,7 @@ class Reader {
                 return ''
             })
         })
+        if (readerSettings.default_flow === 'scrolled') this.view.renderer.setAttribute('flow', 'scrolled')
         this.view.renderer.setStyles?.(getCSS(this.style))
         this.view.renderer.next()
 
@@ -151,6 +346,75 @@ class Reader {
                 this.closeSideBar()
             })
             $('#toc-view').append(this.#tocView.element)
+            const searchInput = $('#toc-search')
+            const emptyNotice = $('#toc-empty')
+            const filterChapters = () => {
+                const query = searchInput.value.trim().toLowerCase()
+                const filterItem = li => {
+                    const own = li.querySelector(':scope > a, :scope > span')
+                    const ownMatch = !query || (own?.textContent || '').toLowerCase().includes(query)
+                    let childMatch = false
+                    for (const child of li.querySelectorAll(':scope > ol > li')) {
+                        if (filterItem(child)) childMatch = true
+                    }
+                    const visible = ownMatch || childMatch
+                    li.style.display = visible ? '' : 'none'
+                    if (query && childMatch && own) own.setAttribute('aria-expanded', 'true')
+                    return visible
+                }
+                const rootItems = Array.from(document.querySelectorAll('#toc-view > ol > li'))
+                let anyVisible = false
+                for (const item of rootItems) {
+                    if (filterItem(item)) anyVisible = true
+                }
+                if (emptyNotice) emptyNotice.style.display = anyVisible || !query ? 'none' : 'block'
+            }
+            searchInput.addEventListener('input', filterChapters)
+            searchInput.addEventListener('keydown', event => {
+                if (event.key === 'Escape') {
+                    searchInput.value = ''
+                    filterChapters()
+                }
+            })
+        } else {
+            const searchWrap = $('#toc-search-wrap')
+            if (searchWrap) searchWrap.style.display = 'none'
+        }
+
+        const bookSearch = $('#book-search')
+        const rerunBookSearch = () => {
+            if (this.searchTimer) clearTimeout(this.searchTimer)
+            this.searchTimer = null
+            void this.runBookSearch(bookSearch?.value || '')
+        }
+        if (bookSearch) {
+            bookSearch.addEventListener('input', () => {
+                if (this.searchTimer) clearTimeout(this.searchTimer)
+                const value = bookSearch.value.trim()
+                if (!value) {
+                    this.clearBookSearch()
+                    return
+                }
+                this.searchTimer = setTimeout(() => {
+                    this.searchTimer = null
+                    void this.runBookSearch(bookSearch.value)
+                }, 350)
+            })
+            bookSearch.addEventListener('keydown', event => {
+                if (event.key === 'Enter') {
+                    event.preventDefault()
+                    rerunBookSearch()
+                } else if (event.key === 'Escape') {
+                    event.preventDefault()
+                    bookSearch.value = ''
+                    this.clearBookSearch()
+                }
+            })
+        }
+        for (const id of ['search-match-case', 'search-whole-words', 'search-match-diacritics']) {
+            $(`#${id}`)?.addEventListener('change', () => {
+                if (bookSearch?.value.trim()) rerunBookSearch()
+            })
         }
 
         // load and show highlights embedded in the file by Calibre
@@ -188,8 +452,11 @@ class Reader {
     }
     #handleKeydown(event) {
         const k = event.key
+        if (event.target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName)) return
         if (k === 'ArrowLeft' || k === 'h') this.view.goLeft()
-        else if(k === 'ArrowRight' || k === 'l') this.view.goRight()
+        else if (k === 'ArrowRight' || k === 'l') this.view.goRight()
+        else if (k === '+' || k === '=') this.adjustFontScale(10)
+        else if (k === '-' || k === '_') this.adjustFontScale(-10)
     }
     #onLoad({ detail: { doc } }) {
         doc.addEventListener('keydown', this.#handleKeydown.bind(this))
@@ -240,6 +507,17 @@ const mime = params.get('mime') || ''
 const readerTitle = params.get('title') || ''
 if (src) {
     ;(async () => {
+        try {
+            const parsedSrc = new URL(src, location.href)
+            const apiToken = parsedSrc.searchParams.get('token') || ''
+            const configResponse = await fetch(`${parsedSrc.origin}/reader/config?token=${encodeURIComponent(apiToken)}`)
+            if (configResponse.ok) {
+                const configData = await configResponse.json().catch(() => ({}))
+                if (configData && configData.settings) readerSettings = configData.settings
+            }
+        } catch {
+            readerSettings = {}
+        }
         const response = await fetch(src)
         if (!response.ok) throw new Error(`Could not load book (${response.status})`)
         const blob = await response.blob()

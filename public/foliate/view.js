@@ -527,16 +527,66 @@ export class View extends HTMLElement {
         for (const { range, excerpt } of matcher(doc, query))
             yield { cfi: this.getCFI(index, range), excerpt }
     }
+    #searchChapterBoundaries(index, doc) {
+        const boundaries = []
+        const seen = new Set()
+        const visit = items => {
+            for (const item of items || []) {
+                if (!item) continue
+                if (item.href) {
+                    try {
+                        const resolved = this.book.resolveHref?.(item.href)
+                        if (resolved && resolved.index === index) {
+                            let node = resolved.anchor ? resolved.anchor(doc) : null
+                            if (!(node instanceof Node) || node.ownerDocument !== doc) {
+                                node = doc.body?.firstElementChild || doc.body
+                            }
+                            if (node && !seen.has(node)) {
+                                seen.add(node)
+                                boundaries.push({ label: String(item.label || '').trim(), node })
+                            }
+                        }
+                    } catch {}
+                }
+                if (item.subitems?.length) visit(item.subitems)
+            }
+        }
+        visit(this.book.toc)
+        if (boundaries.length > 1) {
+            boundaries.sort((a, b) => {
+                if (a.node === b.node) return 0
+                return a.node.compareDocumentPosition(b.node) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
+            })
+        }
+        return boundaries
+    }
     async * #searchBook(matcher, query) {
         const { sections } = this.book
         for (const [index, { createDocument }] of sections.entries()) {
             if (!createDocument) continue
             const doc = await createDocument()
-            const subitems = Array.from(matcher(doc, query), ({ range, excerpt }) =>
-                ({ cfi: this.getCFI(index, range), excerpt }))
+            const fallbackLabel = this.#tocProgress.getProgress(index)?.label ?? ''
+            const boundaries = this.#searchChapterBoundaries(index, doc)
+            const grouped = new Map()
+            for (const { range, excerpt } of matcher(doc, query)) {
+                let label = fallbackLabel
+                const startNode = range.startContainer
+                for (const boundary of boundaries) {
+                    const startsAtOrAfter = boundary.node === startNode
+                        || Boolean(boundary.node.compareDocumentPosition(startNode)
+                            & (Node.DOCUMENT_POSITION_FOLLOWING | Node.DOCUMENT_POSITION_CONTAINED_BY))
+                    if (!startsAtOrAfter) break
+                    label = boundary.label || fallbackLabel
+                }
+                const key = label || 'Results'
+                if (!grouped.has(key)) grouped.set(key, [])
+                grouped.get(key).push({ cfi: this.getCFI(index, range), excerpt })
+            }
             const progress = (index + 1) / sections.length
             yield { progress }
-            if (subitems.length) yield { index, subitems }
+            for (const [label, subitems] of grouped) {
+                if (subitems.length) yield { index, label, subitems }
+            }
         }
     }
     async * search(opts) {
@@ -561,7 +611,7 @@ export class View extends HTMLElement {
                 this.#searchResults.set(result.index, list)
                 for (const item of list) this.addAnnotation(item)
                 yield {
-                    label: this.#tocProgress.getProgress(result.index)?.label ?? '',
+                    label: result.label || (this.#tocProgress.getProgress(result.index)?.label ?? ''),
                     subitems: result.subitems,
                 }
             }

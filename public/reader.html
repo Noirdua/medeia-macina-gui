@@ -76,6 +76,21 @@ body {
     background: rgba(0, 0, 0, .1);
     color: currentcolor;
 }
+.font-controls {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+    margin-right: 8px;
+    font-size: small;
+    color: inherit;
+}
+#font-size-label {
+    min-width: 42px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    color: inherit;
+}
 #header-bar {
     top: 0;
 }
@@ -153,6 +168,113 @@ body {
     margin: .5rem 0;
     font-size: small;
     color: GrayText;
+}
+#toc-search-wrap {
+    padding: 8px 12px;
+    border-bottom: 1px solid rgba(0, 0, 0, .08);
+}
+#toc-search {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 6px 8px;
+    border-radius: 6px;
+    border: 1px solid rgba(0, 0, 0, .2);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: small;
+}
+#toc-search:focus {
+    outline: 2px solid Highlight;
+    outline-offset: -1px;
+}
+#toc-empty {
+    padding: 12px;
+    color: GrayText;
+    font-size: small;
+    display: none;
+}
+#book-search-wrap {
+    padding: 8px 12px 6px;
+    border-bottom: 1px solid rgba(0, 0, 0, .08);
+}
+#book-search {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 6px 8px;
+    border-radius: 6px;
+    border: 1px solid rgba(0, 0, 0, .2);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: small;
+}
+#book-search:focus {
+    outline: 2px solid Highlight;
+    outline-offset: -1px;
+}
+.search-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 6px;
+    font-size: 11px;
+    color: GrayText;
+}
+.search-options label {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    cursor: pointer;
+}
+#search-status {
+    padding: 8px 12px 4px;
+    font-size: small;
+    color: GrayText;
+}
+#search-results {
+    padding: 0 8px 16px;
+    overflow-y: auto;
+    flex: 1;
+    min-height: 0;
+}
+.search-group-title {
+    margin: 10px 4px 4px;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+    color: GrayText;
+}
+.search-result {
+    display: block;
+    width: 100%;
+    text-align: left;
+    background: none;
+    border: 0;
+    border-radius: 6px;
+    padding: 7px 8px;
+    margin: 2px 0;
+    color: inherit;
+    font: inherit;
+    font-size: small;
+    line-height: 1.35;
+    cursor: pointer;
+}
+.search-result:hover {
+    background: var(--active-bg);
+}
+.search-result mark {
+    background: rgba(255, 214, 0, .45);
+    color: inherit;
+    border-radius: 2px;
+    padding: 0 1px;
+}
+#search-results-wrap {
+    display: none;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1;
 }
 #toc-view {
     padding: .5rem;
@@ -270,7 +392,23 @@ body {
             <p id="side-bar-author"></p>
         </div>
     </div>
+    <div id="book-search-wrap">
+        <input id="book-search" type="search" placeholder="Search entire book…" aria-label="Search entire book" autocomplete="off">
+        <div class="search-options">
+            <label><input id="search-match-case" type="checkbox"> Match case</label>
+            <label><input id="search-whole-words" type="checkbox"> Whole words</label>
+            <label><input id="search-match-diacritics" type="checkbox"> Diacritics</label>
+        </div>
+    </div>
+    <div id="toc-search-wrap">
+        <input id="toc-search" type="search" placeholder="Filter chapters…" aria-label="Filter chapters" autocomplete="off">
+    </div>
+    <div id="toc-empty">No chapters match.</div>
     <div id="toc-view"></div>
+    <div id="search-results-wrap">
+        <div id="search-status"></div>
+        <div id="search-results"></div>
+    </div>
 </div>
 <div id="header-bar" class="toolbar">
     <button id="side-bar-button" aria-label="Show sidebar">
@@ -285,6 +423,11 @@ body {
                 <circle cx="12" cy="12" r="3"/>
             </svg>
         </button>
+    </div>
+    <div class="font-controls" aria-label="Font size controls">
+        <button id="font-decrease" aria-label="Decrease font size" title="Decrease font size" style="font-size: 12px; font-weight: 700;">A−</button>
+        <span id="font-size-label">100%</span>
+        <button id="font-increase" aria-label="Increase font size" title="Increase font size" style="font-size: 16px; font-weight: 700;">A+</button>
     </div>
 </div>
 <div id="nav-bar" class="toolbar">
