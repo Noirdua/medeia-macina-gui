@@ -94,7 +94,7 @@ export default function MedeiaPage() {
   const [probeFormat, setProbeFormat] = useState('')
   const [probeFilter, setProbeFilter] = useState<string>('all')
   const [probePlugin, setProbePlugin] = useState('hydrusnetwork')
-  const [probeInstance, setProbeInstance] = useState('rpi')
+  const [probeInstance, setProbeInstance] = useState('')
   const [probeTags, setProbeTags] = useState('')
   const [probeOptions, setProbeOptions] = useState<Record<string, string>>({})
   const [uploadPath, setUploadPath] = useState('')
@@ -140,7 +140,7 @@ export default function MedeiaPage() {
   const [deletingFile, setDeletingFile] = useState(false)
   const [selectedRows, setSelectedRows] = useState<Set<number>>(new Set())
   const [pipePlugin, setPipePlugin] = useState('hydrusnetwork')
-  const [pipeInstance, setPipeInstance] = useState('rpi')
+  const [pipeInstance, setPipeInstance] = useState('')
   const [pipeTags, setPipeTags] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
@@ -358,7 +358,7 @@ export default function MedeiaPage() {
       if (list.length && current === '*' && action === 'search') return '*'
       if (current && list.includes(current)) return current
       if (action === 'search' && list.length) return '*'
-      return list[0] || data.instance || current || 'rpi'
+      return list[0] || current || ''
     })
     setPipePlugin((current) => {
       if (pluginList.some((item) => item.name === current)) return current
@@ -368,7 +368,7 @@ export default function MedeiaPage() {
     setPipeInstance((current) => {
       const list = findInstances(pipePlugin)
       if (current && list.includes(current)) return current
-      return list[0] || current || data.instance || 'rpi'
+      return list[0] || current || ''
     })
     setProbePlugin((current) => {
       if (pluginList.some((item) => item.name === current)) return current
@@ -378,7 +378,7 @@ export default function MedeiaPage() {
     setProbeInstance((current) => {
       const list = findInstances(probePlugin)
       if (current && list.includes(current)) return current
-      return list[0] || current || data.instance || 'rpi'
+      return list[0] || current || ''
     })
   }
 
