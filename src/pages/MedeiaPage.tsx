@@ -971,8 +971,7 @@ export default function MedeiaPage() {
       if (meta?.hash) params.set('hash', meta.hash)
     }
     const fileUrl = `${apiUrl.replace(/\/+$/, '')}/reader/file?${params.toString()}`
-    const base = (import.meta.env.BASE_URL || '/').replace(/\/*$/, '/')
-    const readerUrl = new URL(`${base}reader.html`, window.location.origin)
+    const readerUrl = new URL(`${apiUrl.replace(/\/+$/, '')}/reader.html`)
     readerUrl.searchParams.set('src', fileUrl)
     readerUrl.searchParams.set('filename', filename)
     readerUrl.searchParams.set('mime', meta?.mime || '')
