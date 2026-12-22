@@ -23,6 +23,8 @@ type JobsDialogProps = {
   selectedJobId: string
   onSelectJob: (jobId: string) => void
   jobDetail: JobSnapshot | null
+  onClearHistory: () => void | Promise<void>
+  clearingHistory?: boolean
 }
 
 function statusColor(status: string): 'default' | 'primary' | 'success' | 'error' | 'warning' {
@@ -33,7 +35,17 @@ function statusColor(status: string): 'default' | 'primary' | 'success' | 'error
   return 'default'
 }
 
-export default function JobsDialog({ open, onClose, jobs, selectedJobId, onSelectJob, jobDetail }: JobsDialogProps) {
+export default function JobsDialog({
+  open,
+  onClose,
+  jobs,
+  selectedJobId,
+  onSelectJob,
+  jobDetail,
+  onClearHistory,
+  clearingHistory = false,
+}: JobsDialogProps) {
+  const hasClearableJobs = jobs.some((job) => job.status === 'completed' || job.status === 'failed')
   return (
     <Dialog open={open} onClose={onClose} maxWidth="lg" fullWidth>
       <DialogTitle>Jobs</DialogTitle>
@@ -89,7 +101,15 @@ export default function JobsDialog({ open, onClose, jobs, selectedJobId, onSelec
           </Box>
         </Box>
       </DialogContent>
-      <DialogActions sx={{ px: 3, py: 2 }}>
+      <DialogActions sx={{ px: 3, py: 2, justifyContent: 'space-between' }}>
+        <Button
+          color="error"
+          variant="outlined"
+          onClick={() => void onClearHistory()}
+          disabled={clearingHistory || !hasClearableJobs}
+        >
+          {clearingHistory ? 'Clearing…' : 'Clear history'}
+        </Button>
         <Button onClick={onClose}>Close</Button>
       </DialogActions>
     </Dialog>

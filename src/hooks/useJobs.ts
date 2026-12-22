@@ -63,6 +63,32 @@ export default function useJobs({ online, apiUrl, token, onCompletedResult, onFa
     jobsOpenRef.current = false
   }, [])
 
+  const clearJobsHistory = useCallback(async () => {
+    const base = apiUrl.replace(/\/+$/, '')
+    const response = await fetch(`${base}/jobs/clear`, {
+      method: 'POST',
+      headers: authHeaders(token, true),
+      body: JSON.stringify({}),
+    })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok || data.ok === false) {
+      throw new Error(data.error || `Could not clear job history (${response.status})`)
+    }
+    const remaining: JobSnapshot[] = Array.isArray(data.jobs) ? data.jobs : []
+    setJobs(remaining)
+    const selected = selectedJobIdRef.current
+    if (selected && !remaining.some((item) => item.job_id === selected)) {
+      selectedJobIdRef.current = ''
+      latestJobIdRef.current = ''
+      setSelectedJobId('')
+      setJobDetail(null)
+      setJob(null)
+    } else if (selected) {
+      void loadJobDetail(selected)
+    }
+    return data
+  }, [apiUrl, token, loadJobDetail])
+
   useEffect(() => {
     if (!online) return
     let cancelled = false
@@ -134,5 +160,6 @@ export default function useJobs({ online, apiUrl, token, onCompletedResult, onFa
     loadJobDetail,
     openJobs,
     closeJobs,
+    clearJobsHistory,
   }
 }

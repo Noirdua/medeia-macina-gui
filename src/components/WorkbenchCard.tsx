@@ -304,6 +304,9 @@ export default function WorkbenchCard({
                     placeholder={`${field.key}:…`}
                     value={value}
                     onChange={(event) => setQuerySpecials((prev) => ({ ...prev, [field.key]: event.target.value }))}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' && composedSearchQuery()) void runCommand()
+                    }}
                   />
                 )
               })}

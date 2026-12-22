@@ -148,6 +148,7 @@ export default function MedeiaPage() {
   const [pipeTags, setPipeTags] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
+  const [clearingJobsHistory, setClearingJobsHistory] = useState(false)
   const [page, setPage] = useState<'workbench' | 'advanced'>('workbench')
   const [historyAvailability, setHistoryAvailability] = useState({ previous: false, next: false })
 
@@ -164,6 +165,7 @@ export default function MedeiaPage() {
     loadJobDetail,
     openJobs,
     closeJobs,
+    clearJobsHistory,
   } = useJobs({
     online,
     apiUrl,
@@ -483,6 +485,19 @@ export default function MedeiaPage() {
     localStorage.setItem(STORAGE_TOKEN_KEY, nextToken)
     setToken(nextToken)
     void refresh(apiUrl, nextToken).catch(() => setOnline(false))
+  }
+
+  async function clearHistory() {
+    if (!online || clearingJobsHistory) return
+    setClearingJobsHistory(true)
+    setError('')
+    try {
+      await clearJobsHistory()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setClearingJobsHistory(false)
+    }
   }
 
   async function stopApi() {
@@ -2010,6 +2025,8 @@ export default function MedeiaPage() {
         selectedJobId={selectedJobId}
         onSelectJob={(jobId) => void loadJobDetail(jobId)}
         jobDetail={jobDetail}
+        onClearHistory={clearHistory}
+        clearingHistory={clearingJobsHistory}
       />
     </Box>
   )
