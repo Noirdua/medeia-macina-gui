@@ -14,7 +14,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material'
-import { Check as CheckIcon, ContentCopy as ContentCopyIcon, MenuBook as MenuBookIcon, PlayArrow as PlayArrowIcon } from '@mui/icons-material'
+import { AutoAwesome as AutoAwesomeIcon, Check as CheckIcon, ContentCopy as ContentCopyIcon, MenuBook as MenuBookIcon, PlayArrow as PlayArrowIcon } from '@mui/icons-material'
 import MpvMediaLink, { type PlaybackMeta } from './MpvMediaLink'
 import { isLocalPath } from '../lib/api'
 import { hasActiveTextSelection } from '../lib/api'
@@ -78,6 +78,7 @@ type Props = {
   setPipeTargetValues: React.Dispatch<React.SetStateAction<Record<string, string>>>
   pipeTargetsLoading: boolean
   copyCurrentItem: () => void | Promise<void>
+  scrapeItem?: () => void | Promise<void>
 }
 
 export default function ItemDetailsPanel({
@@ -138,6 +139,7 @@ export default function ItemDetailsPanel({
   setPipeTargetValues,
   pipeTargetsLoading,
   copyCurrentItem,
+  scrapeItem,
 }: Props) {
   const missingRequiredTarget = pipeTargetFields.find(
     (field) => field.required && !String(pipeTargetValues[field.key] || '').trim(),
@@ -181,6 +183,17 @@ export default function ItemDetailsPanel({
         <Typography variant="h6" sx={{ fontWeight: 700, lineHeight: 1.3 }}>
           {detailTitle}
         </Typography>
+        {tagEditable && scrapeItem ? (
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<AutoAwesomeIcon fontSize="small" />}
+            disabled={!online || busy === 'run'}
+            onClick={() => void scrapeItem()}
+          >
+            Scrape metadata
+          </Button>
+        ) : null}
         {(mpvAvailable && detailPlayableTarget) || (bookReaderAvailable && detailBookTarget) ? (
           <Stack direction="row" spacing={0.5}>
             {mpvAvailable && detailPlayableTarget ? (

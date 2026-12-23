@@ -8,6 +8,7 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material'
+import { AutoAwesome as AutoAwesomeIcon } from '@mui/icons-material'
 import BulkAdvancedPanel from './BulkAdvancedPanel'
 import type { TagTemplatePreviewItem } from '../types'
 
@@ -43,6 +44,7 @@ type Props = {
   setDeleteKind: React.Dispatch<React.SetStateAction<'file' | 'hydrus' | 'hydrus-bulk'>>
   setDeleteBulkIndices: React.Dispatch<React.SetStateAction<number[]>>
   setDeleteDialogOpen: React.Dispatch<React.SetStateAction<boolean>>
+  onScrapeSelected?: () => void | Promise<void>
 }
 
 export default function BulkActionPanel({
@@ -77,6 +79,7 @@ export default function BulkActionPanel({
   setDeleteKind,
   setDeleteBulkIndices,
   setDeleteDialogOpen,
+  onScrapeSelected,
 }: Props) {
   return (
     <Paper variant="outlined" sx={{ mb: 1.5, p: 2, borderColor: 'primary.main' }}>
@@ -95,7 +98,20 @@ export default function BulkActionPanel({
             />
           ))}
         </Stack>
-        <Button size="small" onClick={clearSelection}>Clear selection</Button>
+        <Stack direction="row" spacing={0.75}>
+          {bulkTagEditable && onScrapeSelected ? (
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<AutoAwesomeIcon fontSize="small" />}
+              disabled={busy === 'run'}
+              onClick={() => void onScrapeSelected()}
+            >
+              Scrape metadata
+            </Button>
+          ) : null}
+          <Button size="small" onClick={clearSelection}>Clear selection</Button>
+        </Stack>
       </Stack>
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={1} sx={{ alignItems: { md: 'center' } }}>
         {bulkModeCount > 1 ? (

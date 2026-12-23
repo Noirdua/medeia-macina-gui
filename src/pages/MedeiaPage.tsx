@@ -149,6 +149,7 @@ export default function MedeiaPage() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
   const [clearingJobsHistory, setClearingJobsHistory] = useState(false)
+  const [pendingScrapeJobId, setPendingScrapeJobId] = useState('')
   const [page, setPage] = useState<'workbench' | 'advanced'>('workbench')
   const [historyAvailability, setHistoryAvailability] = useState({ previous: false, next: false })
 
@@ -1230,6 +1231,39 @@ export default function MedeiaPage() {
     return text
   }, [playbackMetaFromRow, apiUrl, token, online, mpvAvailable, bookReaderAvailable, busy, playInMpv, openBook])
 
+
+  async function scrapeItems(indices: number[]) {
+    if (!indices.length || !online || busy === 'run') return
+    setBusy('run')
+    setError('')
+    try {
+      const start = await postApi(apiUrl, '/pipe', {
+        indices,
+        action: 'scrape',
+      }, token)
+      const started = start as JobSnapshot
+      registerJob(started)
+      setPendingScrapeJobId(String(started.job_id || ''))
+      setSubmissionNotice(`Metadata scrape submitted for ${indices.length} item${indices.length === 1 ? '' : 's'}. Track progress at the bottom of the page.`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy('')
+    }
+  }
+
+
+  useEffect(() => {
+    if (!pendingScrapeJobId || !job || job.job_id !== pendingScrapeJobId) return
+    if (job.status === 'completed') {
+      const message = String(job.result?.message || '').trim()
+      setSubmissionNotice(message || 'Metadata scrape completed.')
+      setPendingScrapeJobId('')
+    } else if (job.status === 'failed') {
+      setPendingScrapeJobId('')
+    }
+  }, [job, pendingScrapeJobId])
+
   async function navigateHistory(direction: 'previous' | 'next') {
     setBusy('history')
     setError('')
@@ -1789,6 +1823,7 @@ export default function MedeiaPage() {
                 setPipeTargetValues={setPipeTargetValues}
                 pipeTargetsLoading={pipeTargetsLoading}
                 copyCurrentItem={copyCurrentItem}
+                scrapeItem={() => scrapeItems([1])}
               />
             ) : null}
 
@@ -1849,6 +1884,7 @@ export default function MedeiaPage() {
                 setDeleteKind={setDeleteKind}
                 setDeleteBulkIndices={setDeleteBulkIndices}
                 setDeleteDialogOpen={setDeleteDialogOpen}
+                onScrapeSelected={() => scrapeItems(selectedIndices)}
               />
             ) : null}
 
