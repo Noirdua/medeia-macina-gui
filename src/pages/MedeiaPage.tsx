@@ -123,6 +123,7 @@ export default function MedeiaPage() {
   const [builderFlags, setBuilderFlags] = useState<Record<string, boolean>>({})
   const [builderExtra, setBuilderExtra] = useState('')
   const [builderSelection, setBuilderSelection] = useState('')
+  const [defaultStore, setDefaultStore] = useState('hydrusnetwork')
   const [action, setAction] = useState('search')
   const [plugin, setPlugin] = useState('hydrusnetwork')
   const [query, setQuery] = useState('')
@@ -255,6 +256,7 @@ export default function MedeiaPage() {
     apiUrl,
     token,
     plugins,
+    defaultStore,
     setCommand,
     setBusy,
     setError,
@@ -262,7 +264,7 @@ export default function MedeiaPage() {
   })
 
   const stagedFiles = uploadStage?.files || []
-  const uploadDestinationPlugin = uploadStage?.plugin || plugin || 'hydrusnetwork'
+  const uploadDestinationPlugin = uploadStage?.plugin || plugin || defaultStore
   const uploadTagsAllowed = Boolean(plugins.find((item) => item.name === uploadDestinationPlugin)?.supports_tags)
   const stagedSelectable = stagedFiles.filter((item) => item.supported !== false)
   const stagedSelectedCount = stagedSelectable.filter((item) => stagedSelected.has(Number(item.index))).length
@@ -437,14 +439,21 @@ export default function MedeiaPage() {
     const catalog = await catalogResponse.json().catch(() => ({}))
     if (!catalogResponse.ok) throw new Error(catalog.error || 'Could not load catalog')
     const pluginList: PluginInfo[] = Array.isArray(catalog.plugins) ? catalog.plugins : []
+    const catalogDefaultStore = String(catalog.default_store || '').trim() || 'hydrusnetwork'
+    setDefaultStore(catalogDefaultStore)
     setPlugins(pluginList)
     setActions(Array.isArray(catalog.actions) ? catalog.actions : [])
     setCommands(Array.isArray(catalog.commands) ? catalog.commands : [])
     const findInstances = (name: string) => pluginList.find((item) => item.name === name)?.instances || []
     const saved = readClientPrefs(base)
     const savedPlugin = saved.plugin && pluginList.some((item) => item.name === saved.plugin) ? saved.plugin : ''
-    if (savedPlugin) setPlugin(savedPlugin)
-    const scopePlugin = savedPlugin || plugin
+    const initialPlugin = savedPlugin
+      || (plugin === 'hydrusnetwork' && catalogDefaultStore !== 'hydrusnetwork' && pluginList.some((item) => item.name === catalogDefaultStore)
+        ? catalogDefaultStore
+        : '')
+    if (initialPlugin) setPlugin(initialPlugin)
+    setDeleteHydrusPlugin((current) => (current === 'hydrusnetwork' && catalogDefaultStore !== 'hydrusnetwork' ? catalogDefaultStore : current))
+    const scopePlugin = initialPlugin || plugin
     setInstance((current) => {
       const preferred = saved.instance
       const list = findInstances(scopePlugin)
@@ -456,8 +465,8 @@ export default function MedeiaPage() {
     })
     setPipePlugin((current) => {
       if (saved.pipePlugin && pluginList.some((item) => item.name === saved.pipePlugin)) return saved.pipePlugin
-      if (pluginList.some((item) => item.name === current)) return current
-      if (pluginList.some((item) => item.name === 'hydrusnetwork')) return 'hydrusnetwork'
+      if (pluginList.some((item) => item.name === current) && !(current === 'hydrusnetwork' && catalogDefaultStore !== 'hydrusnetwork')) return current
+      if (pluginList.some((item) => item.name === catalogDefaultStore)) return catalogDefaultStore
       return pluginList[0]?.name || current
     })
     setPipeInstance((current) => {
@@ -469,8 +478,8 @@ export default function MedeiaPage() {
     })
     setProbePlugin((current) => {
       if (saved.probePlugin && pluginList.some((item) => item.name === saved.probePlugin)) return saved.probePlugin
-      if (pluginList.some((item) => item.name === current)) return current
-      if (pluginList.some((item) => item.name === 'hydrusnetwork')) return 'hydrusnetwork'
+      if (pluginList.some((item) => item.name === current) && !(current === 'hydrusnetwork' && catalogDefaultStore !== 'hydrusnetwork')) return current
+      if (pluginList.some((item) => item.name === catalogDefaultStore)) return catalogDefaultStore
       return pluginList[0]?.name || current
     })
     setProbeInstance((current) => {
@@ -756,10 +765,10 @@ export default function MedeiaPage() {
         .map(([key, value]) => `${key}:${String(value).trim()}`)
         .join(',')
       return uploadPath.trim()
-        ? `file -add ${quoted(uploadPath)} -plugin ${plugin || 'hydrusnetwork'}${targetInstanceArg}${targetQuery ? ` -query ${quoted(targetQuery)}` : ''}`
+        ? `file -add ${quoted(uploadPath)} -plugin ${plugin || defaultStore}${targetInstanceArg}${targetQuery ? ` -query ${quoted(targetQuery)}` : ''}`
         : ''
     }
-    return `file -download -url ${quoted(url)} | file -add -plugin ${plugin || 'hydrusnetwork'}${targetInstanceArg}`
+    return `file -download -url ${quoted(url)} | file -add -plugin ${plugin || defaultStore}${targetInstanceArg}`
   }
 
   function detectUrlKind(value: string) {
@@ -913,13 +922,13 @@ export default function MedeiaPage() {
         : []
       const data = await postApi(apiUrl, '/upload/commit', {
         paths,
-        plugin: uploadStage.plugin || plugin || 'hydrusnetwork',
+        plugin: uploadStage.plugin || plugin || defaultStore,
         instance: uploadStage.instance ?? (instance === '*' ? '' : instance),
         targets: uploadTargetValues,
         tags,
       }, token)
       registerJob(data as JobSnapshot)
-      const destination = `${uploadStage.plugin || plugin || 'hydrusnetwork'}${uploadStage.instance ? ` / ${uploadStage.instance}` : ''}`
+      const destination = `${uploadStage.plugin || plugin || defaultStore}${uploadStage.instance ? ` / ${uploadStage.instance}` : ''}`
       setSubmissionNotice(`Upload submitted: ${paths.length} file(s) → ${destination}. Track progress at the bottom of the page.`)
       setUploadStage(null)
       setStagedSelected(new Set())
@@ -973,7 +982,7 @@ export default function MedeiaPage() {
         if (data.ok === false && data.error) setError(String(data.error))
       } else if (deleteKind === 'hydrus') {
         const data = await postApi(apiUrl, '/item/delete', {
-          plugin: deleteHydrusPlugin || 'hydrusnetwork',
+          plugin: deleteHydrusPlugin || defaultStore,
           hash: deleteHydrusHash,
           instance: deleteHydrusInstance,
         }, token)
@@ -1071,12 +1080,26 @@ export default function MedeiaPage() {
     }
   }
 
+  function pluginRoutePath(pluginName: string, method: string, subpath: string, fallbackPath: string): string {
+    const entry = plugins.find((item) => item.name === pluginName)
+    const routes = entry?.http_routes || []
+    const normMethod = method.toUpperCase()
+    const normSub = subpath.startsWith('/') ? subpath : `/${subpath}`
+    const match = routes.find(
+      (route) =>
+        (route.method.toUpperCase() === normMethod || route.method.toUpperCase() === 'ANY')
+        && route.subpath === normSub,
+    )
+    return match?.path || fallbackPath
+  }
+
   async function extractOcr() {
     setBusy('ocr')
     setError('')
     setOcrText('')
     try {
-      const data = await postApi(apiUrl, '/ocr/note', {
+      const ocrPath = pluginRoutePath('ocr', 'POST', '/note', '/ocr/note')
+      const data = await postApi(apiUrl, ocrPath, {
         hash: detailPlaybackMeta.hash,
         instance: detailPlaybackMeta.instance,
         path: detailPathValue,
@@ -1223,7 +1246,14 @@ export default function MedeiaPage() {
     setBusy('mpv')
     setError('')
     try {
-      await postApi(apiUrl, '/mpv/play', {
+      const mpvEntry = plugins.find((item) => item.name === 'mpv')
+      const mpvMatch = (mpvEntry?.http_routes || []).find(
+        (route) =>
+          (route.method.toUpperCase() === 'POST' || route.method.toUpperCase() === 'ANY')
+          && route.subpath === '/play',
+      )
+      const mpvPath = mpvMatch?.path || '/mpv/play'
+      await postApi(apiUrl, mpvPath, {
         path,
         title: meta?.title || undefined,
         instance: meta?.instance || undefined,
@@ -1234,7 +1264,7 @@ export default function MedeiaPage() {
     } finally {
       setBusy('')
     }
-  }, [online, mpvAvailable, busy, apiUrl, token])
+  }, [online, mpvAvailable, busy, apiUrl, token, plugins])
 
   const openBook = useCallback((path: string, meta?: PlaybackMeta) => {
     if (!online || !bookReaderAvailable) return
@@ -1555,7 +1585,7 @@ export default function MedeiaPage() {
   const storePlugins = plugins.filter((item) => (
     isConfiguredPlugin(item)
     && (item.supports_upload ?? (item.cmdlets || []).includes('add-file'))
-    && (item.name === 'hydrusnetwork'
+    && (item.name === defaultStore
       || item.name === 'local'
       || (item.cmdlets || []).includes('add-file'))
   ))
@@ -1630,7 +1660,7 @@ export default function MedeiaPage() {
     if (value === 'search') {
       const current = plugins.find((item) => item.name === plugin)
       if (!current || !isSearchPlugin(current) || !isConfiguredPlugin(current)) {
-        const preferred = searchPlugins.find((item) => item.name === 'hydrusnetwork') || searchPlugins[0]
+        const preferred = searchPlugins.find((item) => item.name === defaultStore) || searchPlugins[0]
         if (preferred) {
           setPlugin(preferred.name)
           setQuerySpecials({})
@@ -1641,7 +1671,7 @@ export default function MedeiaPage() {
     if (value === 'add') {
       const current = plugins.find((item) => item.name === plugin)
       if (!current || !isUploadPlugin(current) || !isConfiguredPlugin(current)) {
-        const preferred = uploadPlugins.find((item) => item.name === 'hydrusnetwork') || uploadPlugins[0]
+        const preferred = uploadPlugins.find((item) => item.name === defaultStore) || uploadPlugins[0]
         if (preferred) {
           setPlugin(preferred.name)
           setInstance(preferred.instances?.[0] || '')
@@ -1664,7 +1694,7 @@ export default function MedeiaPage() {
     if (!allowedPlugins.length) return
     const currentPlugin = allowedPlugins.find((item) => item.name === pipePlugin)
     if (!currentPlugin) {
-      const preferred = allowedPlugins.find((item) => item.name === 'hydrusnetwork') || allowedPlugins[0]
+      const preferred = allowedPlugins.find((item) => item.name === defaultStore) || allowedPlugins[0]
       setPipePlugin(preferred.name)
       const preferredInstances = instancesFor(preferred.name).filter((name) => !isSameDestination(preferred.name, name))
       setPipeInstance(preferredInstances[0] || '')
@@ -1676,7 +1706,7 @@ export default function MedeiaPage() {
     } else if (!instancesFor(currentPlugin.name).length && pipeInstance) {
       setPipeInstance('')
     }
-  }, [selectedIndicesKey, hasDetails, detailSourcePlugin, detailSourceInstance, pipePlugin, pipeInstance, plugins, table])
+  }, [selectedIndicesKey, hasDetails, detailSourcePlugin, detailSourceInstance, pipePlugin, pipeInstance, plugins, table, defaultStore])
 
   useEffect(() => {
     if (activeBulkMode !== 'advanced' || !showBulkActionPanel) {
@@ -1790,6 +1820,7 @@ export default function MedeiaPage() {
             someStagedSelected={someStagedSelected}
             uploadPath={uploadPath}
             plugin={plugin}
+            defaultStore={defaultStore}
             instance={instance}
             uploadTagsAllowed={uploadTagsAllowed}
             uploadTags={uploadTags}
@@ -1898,6 +1929,7 @@ export default function MedeiaPage() {
                 setDeleteHydrusHash={setDeleteHydrusHash}
                 setDeleteHydrusInstance={setDeleteHydrusInstance}
                 setDeleteHydrusPlugin={setDeleteHydrusPlugin}
+                defaultStore={defaultStore}
                 setDeleteDialogOpen={setDeleteDialogOpen}
                 editTags={editTags}
                 editingTag={editingTag}

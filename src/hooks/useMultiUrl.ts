@@ -6,6 +6,7 @@ type Options = {
   apiUrl: string
   token: string
   plugins: PluginInfo[]
+  defaultStore?: string
   setCommand: React.Dispatch<React.SetStateAction<string>>
   setBusy: React.Dispatch<React.SetStateAction<string>>
   setError: React.Dispatch<React.SetStateAction<string>>
@@ -28,6 +29,7 @@ export default function useMultiUrl({
   apiUrl,
   token,
   plugins,
+  defaultStore = 'hydrusnetwork',
   setCommand,
   setBusy,
   setError,
@@ -157,12 +159,12 @@ export default function useMultiUrl({
 
   useEffect(() => {
     if (multiPlugin) return
-    const preferred = plugins.find((item) => item.name === 'hydrusnetwork')
+    const preferred = plugins.find((item) => item.name === defaultStore)
       || plugins.find((item) => (item.cmdlets || []).includes('add-file'))
     if (!preferred) return
     setMultiPlugin(preferred.name)
     setMultiInstance(preferred.instances?.[0] || '')
-  }, [plugins, multiPlugin])
+  }, [plugins, multiPlugin, defaultStore])
 
   const multiUrlValues = parseMultiUrlList(multiUrls)
   const multiStagedEntries = multiUrlStage?.urls || []

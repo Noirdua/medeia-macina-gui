@@ -61,6 +61,7 @@ type Props = {
   setDeleteHydrusHash: React.Dispatch<React.SetStateAction<string>>
   setDeleteHydrusInstance: React.Dispatch<React.SetStateAction<string>>
   setDeleteHydrusPlugin: React.Dispatch<React.SetStateAction<string>>
+  defaultStore?: string
   setDeleteDialogOpen: React.Dispatch<React.SetStateAction<boolean>>
   editTags: (action: 'add' | 'delete' | 'replace', tags: string[], oldTag?: string) => void | Promise<void>
   editingTag: string
@@ -125,6 +126,7 @@ export default function ItemDetailsPanel({
   setDeleteHydrusHash,
   setDeleteHydrusInstance,
   setDeleteHydrusPlugin,
+  defaultStore = 'hydrusnetwork',
   setDeleteDialogOpen,
   editTags,
   editingTag,
@@ -369,7 +371,7 @@ export default function ItemDetailsPanel({
                         setDeleteTargetPath(String(field.value || ''))
                         setDeleteHydrusHash(String(table.details?.target?.hash || ''))
                         setDeleteHydrusInstance(String(table.details?.target?.instance || ''))
-                        setDeleteHydrusPlugin(String(table.details?.capabilities?.delete_plugin || table.details?.target?.plugin || 'hydrusnetwork'))
+                        setDeleteHydrusPlugin(String(table.details?.capabilities?.delete_plugin || table.details?.target?.plugin || defaultStore))
                         setDeleteDialogOpen(true)
                       }}
                     >
