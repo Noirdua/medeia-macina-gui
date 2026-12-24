@@ -2160,10 +2160,16 @@ export default function MedeiaPage() {
         onClearHistory={clearHistory}
         clearingHistory={clearingJobsHistory}
         onLoadFiles={async (selected) => {
-          const data = await postApi(apiUrl, '/jobs/load', { job_id: selected.job_id }, token)
-          if (data.columns?.length) {
-            setTable(resultTable(data))
-            closeJobs()
+          try {
+            const data = await postApi(apiUrl, '/jobs/load', { job_id: selected.job_id }, token)
+            if (data.columns?.length) {
+              setTable(resultTable(data))
+              closeJobs()
+            } else {
+              setError('No downloadable files are available for that job.')
+            }
+          } catch (err) {
+            setError(err instanceof Error ? err.message : String(err))
           }
         }}
         onLoadResults={(selected) => {
