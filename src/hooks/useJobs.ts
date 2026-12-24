@@ -20,6 +20,7 @@ export default function useJobs({ online, apiUrl, token, onCompletedResult, onFa
   const lastHandledJobRef = useRef('')
   const selectedJobIdRef = useRef('')
   const jobsOpenRef = useRef(false)
+  const wakePollRef = useRef<(() => void) | null>(null)
   const completedRef = useRef(onCompletedResult)
   const failedRef = useRef(onFailed)
   completedRef.current = onCompletedResult
@@ -34,6 +35,7 @@ export default function useJobs({ online, apiUrl, token, onCompletedResult, onFa
     setJob(start)
     setJobDetail(start)
     setJobs((prev) => [start, ...prev.filter((item) => item.job_id !== jobId)])
+    wakePollRef.current?.()
   }, [])
 
   const loadJobDetail = useCallback(async (jobId: string) => {
@@ -56,6 +58,7 @@ export default function useJobs({ online, apiUrl, token, onCompletedResult, onFa
     jobsOpenRef.current = true
     const target = selectedJobIdRef.current || latestJobIdRef.current || jobs[0]?.job_id || ''
     if (target) void loadJobDetail(target)
+    wakePollRef.current?.()
   }, [jobs, loadJobDetail])
 
   const closeJobs = useCallback(() => {
@@ -91,15 +94,35 @@ export default function useJobs({ online, apiUrl, token, onCompletedResult, onFa
 
   useEffect(() => {
     if (!online) return
+    const ACTIVE_POLL_MS = 900
+    const IDLE_POLL_MS = 5000
     let cancelled = false
+    let inFlight = false
+    let pendingWake = false
+    let timer: number | undefined
     const base = apiUrl.replace(/\/+$/, '')
+
+    function scheduleNext(delayMs: number) {
+      if (cancelled) return
+      if (timer !== undefined) window.clearTimeout(timer)
+      timer = window.setTimeout(() => void pollJobs(), delayMs)
+    }
+
     async function pollJobs() {
+      if (cancelled) return
+      if (inFlight) {
+        pendingWake = true
+        return
+      }
+      inFlight = true
+      let hasActive = false
       try {
         const response = await fetch(`${base}/jobs`, { headers: authHeaders(token) })
         if (!response.ok) return
         const data = await response.json().catch(() => ({}))
         if (cancelled || !Array.isArray(data.jobs)) return
         const list: JobSnapshot[] = data.jobs
+        hasActive = list.some((item) => item.status !== 'completed' && item.status !== 'failed')
         setJobs((prev) => {
           const previous = new Map(prev.map((item) => [item.job_id, item]))
           return list.map((item) => ({ ...(previous.get(item.job_id) || {}), ...item }))
@@ -137,13 +160,33 @@ export default function useJobs({ online, apiUrl, token, onCompletedResult, onFa
         }
       } catch {
         // polling is best-effort; next interval retries
+      } finally {
+        inFlight = false
+        if (!cancelled) {
+          if (pendingWake) {
+            pendingWake = false
+            void pollJobs()
+          } else {
+            scheduleNext(hasActive || jobsOpenRef.current ? ACTIVE_POLL_MS : IDLE_POLL_MS)
+          }
+        }
       }
     }
+
+    wakePollRef.current = () => {
+      if (cancelled) return
+      if (timer !== undefined) {
+        window.clearTimeout(timer)
+        timer = undefined
+      }
+      void pollJobs()
+    }
+
     void pollJobs()
-    const timer = window.setInterval(() => void pollJobs(), 900)
     return () => {
       cancelled = true
-      window.clearInterval(timer)
+      wakePollRef.current = null
+      if (timer !== undefined) window.clearTimeout(timer)
     }
   }, [online, apiUrl, token])
 
