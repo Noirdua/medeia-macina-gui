@@ -5,19 +5,38 @@ import {
   AccordionSummary,
   Alert,
   Box,
+  Button,
   Card,
   CardContent,
   Chip,
   LinearProgress,
   Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
   Typography,
 } from '@mui/material'
 import { ExpandMore as ExpandMoreIcon } from '@mui/icons-material'
 import type { JobSnapshot } from '../types'
 
-export default function JobProgressPanel({ job }: { job: JobSnapshot }) {
+function formatBytes(value: number): string {
+  if (!value) return '—'
+  const units = ['B', 'KB', 'MB', 'GB']
+  let size = value
+  let unit = 0
+  while (size >= 1024 && unit < units.length - 1) {
+    size /= 1024
+    unit += 1
+  }
+  return `${size.toFixed(unit ? 1 : 0)} ${units[unit]}`
+}
+
+export default function JobProgressPanel({ job, onLoadResults, onLoadFiles }: { job: JobSnapshot; onLoadResults?: (job: JobSnapshot) => void; onLoadFiles?: (job: JobSnapshot) => void }) {
   const failed = job.status === 'failed'
   const complete = job.status === 'completed'
+  const resultRows = job.result?.rows?.length || 0
   const logs = String(job.logs || '').trim()
   return (
     <Card sx={{ mb: 2 }}>
@@ -57,12 +76,41 @@ export default function JobProgressPanel({ job }: { job: JobSnapshot }) {
             {stage.state === 'running' ? <LinearProgress variant="determinate" value={stage.percent} sx={{ mt: 0.5, height: 4, borderRadius: 2 }} /> : null}
           </Box>
         ))}
-        {job.transfers.map((transfer) => (
-          <Typography key={transfer.label} variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-            {transfer.label}: {transfer.percent}%{transfer.total ? ` (${transfer.completed}/${transfer.total})` : ''}
-          </Typography>
-        ))}
+        {job.transfers.length ? (
+          <Box sx={{ mt: 1.5, overflow: 'auto' }}>
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell>File</TableCell>
+                  <TableCell>Size</TableCell>
+                  <TableCell>Progress</TableCell>
+                  <TableCell>Status</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {job.transfers.map((transfer) => (
+                  <TableRow key={transfer.label}>
+                    <TableCell sx={{ wordBreak: 'break-all' }}>{transfer.label}</TableCell>
+                    <TableCell>{formatBytes(transfer.total || transfer.completed)}</TableCell>
+                    <TableCell>{transfer.percent}%</TableCell>
+                    <TableCell>{transfer.state || (transfer.percent >= 100 ? 'done' : 'running')}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </Box>
+        ) : null}
         {failed && job.error ? <Alert severity="error" sx={{ mt: 1.5 }}>{job.error}</Alert> : null}
+        {job.transfers.length && onLoadFiles && (failed || !complete) ? (
+          <Button size="small" variant="outlined" sx={{ mt: 1.5, mr: 1 }} onClick={() => onLoadFiles(job)}>
+            Load downloaded files
+          </Button>
+        ) : null}
+        {resultRows && onLoadResults ? (
+          <Button size="small" variant="outlined" sx={{ mt: 1.5 }} onClick={() => onLoadResults(job)}>
+            Load {resultRows} result{resultRows === 1 ? '' : 's'}
+          </Button>
+        ) : null}
         {logs ? (
           <Accordion disableGutters defaultExpanded={failed} sx={{ mt: 1.5, '&:before': { display: 'none' } }}>
             <AccordionSummary expandIcon={<ExpandMoreIcon />} sx={{ minHeight: 36, '& .MuiAccordionSummary-content': { my: 0.5 } }}>

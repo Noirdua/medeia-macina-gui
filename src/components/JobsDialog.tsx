@@ -24,6 +24,8 @@ type JobsDialogProps = {
   onSelectJob: (jobId: string) => void
   jobDetail: JobSnapshot | null
   onClearHistory: () => void | Promise<void>
+  onLoadResults?: (job: JobSnapshot) => void
+  onLoadFiles?: (job: JobSnapshot) => void
   clearingHistory?: boolean
 }
 
@@ -44,6 +46,8 @@ export default function JobsDialog({
   jobDetail,
   onClearHistory,
   clearingHistory = false,
+  onLoadResults,
+  onLoadFiles,
 }: JobsDialogProps) {
   const hasClearableJobs = jobs.some((job) => job.status === 'completed' || job.status === 'failed')
   return (
@@ -94,7 +98,7 @@ export default function JobsDialog({
           </Box>
           <Box sx={{ flex: 1, p: 2, minWidth: 0, overflow: 'auto' }}>
             {jobDetail ? (
-              <JobProgressPanel job={jobDetail} />
+              <JobProgressPanel job={jobDetail} onLoadResults={onLoadResults} onLoadFiles={onLoadFiles} />
             ) : (
               <Typography variant="body2" color="text.secondary">Select a job to view its progress and log.</Typography>
             )}

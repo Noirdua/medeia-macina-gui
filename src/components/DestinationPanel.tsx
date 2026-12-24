@@ -31,6 +31,7 @@ type Props = {
   pipeTargetValues: Record<string, string>
   setPipeTargetValues: React.Dispatch<React.SetStateAction<Record<string, string>>>
   pipeTargetsLoading: boolean
+  formatHint?: string
 }
 
 export default function DestinationPanel({
@@ -53,6 +54,7 @@ export default function DestinationPanel({
   pipeTargetValues,
   setPipeTargetValues,
   pipeTargetsLoading,
+  formatHint = '',
 }: Props) {
   const missingRequiredTarget = pipeTargetFields.find(
     (field) => field.required && !String(pipeTargetValues[field.key] || '').trim(),
@@ -80,7 +82,7 @@ export default function DestinationPanel({
         </Stack>
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
           {anyNeedsDestination
-            ? 'Choose where the downloaded files should go. The provider download is added to that destination.'
+            ? `Choose where the downloaded files should go.${formatHint ? ` Format: ${formatHint}.` : ''} The provider download is added to that destination.`
             : 'Choose a destination plugin and instance. The selected files are copied from their current storage into that destination.'}
         </Typography>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>

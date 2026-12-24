@@ -20,12 +20,13 @@ type Props = {
   online: boolean
   busy: string
   searching: boolean
+  loadingLabel?: string
   canGoPrevious: boolean
   canGoNext: boolean
   navigateHistory: (direction: 'previous' | 'next') => void | Promise<void>
 }
 
-export default function ResultsCardHeader({ table, job, online, busy, searching, canGoPrevious, canGoNext, navigateHistory }: Props) {
+export default function ResultsCardHeader({ table, job, online, busy, searching, loadingLabel = 'Searching…', canGoPrevious, canGoNext, navigateHistory }: Props) {
   return (
     <>
             <Stack direction="row" spacing={1} sx={{ justifyContent: 'space-between', alignItems: 'center', mb: table || job ? 1.5 : 0 }}>
@@ -40,7 +41,7 @@ export default function ResultsCardHeader({ table, job, online, busy, searching,
               {searching ? (
                 <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mr: 'auto', ml: 2 }}>
                   <CircularProgress size={16} />
-                  <Typography variant="body2" color="text.secondary">Searching…</Typography>
+                  <Typography variant="body2" color="text.secondary">{loadingLabel}</Typography>
                 </Stack>
               ) : null}
               {canGoPrevious || canGoNext ? (
@@ -63,7 +64,7 @@ export default function ResultsCardHeader({ table, job, online, busy, searching,
             {!table && !job && searching ? (
               <Box sx={{ py: 5, textAlign: 'center' }}>
                 <CircularProgress size={28} sx={{ mb: 1 }} />
-                <Typography variant="body1" sx={{ mb: 0.5 }}>Searching…</Typography>
+                <Typography variant="body1" sx={{ mb: 0.5 }}>{loadingLabel}</Typography>
                 <Typography variant="body2" color="text.secondary">
                   Waiting for the plugin to return results.
                 </Typography>

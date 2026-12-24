@@ -68,6 +68,10 @@ function defaultsFor(entry: PluginConfigEntry): Record<string, unknown> {
 
 export default function PluginsDialog({ open, onClose, apiUrl, token, online, onSaved, onTokenChanged }: PluginsDialogProps) {
   const [entries, setEntries] = useState<PluginConfigEntry[]>([])
+  const [cookieFiles, setCookieFiles] = useState<Array<{ id: string; name: string; sites: string[]; bytes: number; signed_in?: boolean }>>([])
+  const [cookieName, setCookieName] = useState('')
+  const [cookieSites, setCookieSites] = useState('')
+  const [cookieError, setCookieError] = useState('')
   const [selectedName, setSelectedName] = useState('')
   const [selectedInstance, setSelectedInstance] = useState('')
   const [isNewInstance, setIsNewInstance] = useState(false)
@@ -136,6 +140,50 @@ export default function PluginsDialog({ open, onClose, apiUrl, token, online, on
       setValues({ ...(entry.values || {}) })
       setSecretSet({ ...(entry.secret_set || {}) })
     }
+    if (entry.name === 'ytdlp') void loadCookies()
+  }
+
+  async function loadCookies() {
+    if (!online) return
+    try {
+      const response = await fetch(`${apiUrl.replace(/\/+$/, '')}/plugins/cookies`, { headers: authHeaders(token) })
+      const data = await response.json().catch(() => ({}))
+      if (response.ok && data.ok !== false) setCookieFiles(Array.isArray(data.files) ? data.files : [])
+    } catch {
+      setCookieFiles([])
+    }
+  }
+
+  async function uploadCookie(file: File) {
+    setCookieError('')
+    const content = await file.text()
+    const response = await fetch(`${apiUrl.replace(/\/+$/, '')}/plugins/cookies`, {
+      method: 'POST',
+      headers: authHeaders(token, true),
+      body: JSON.stringify({
+        name: cookieName.trim() || file.name.replace(/\.txt$/i, ''),
+        sites: cookieSites,
+        content,
+      }),
+    })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok || data.ok === false) {
+      setCookieError(data.error || 'Could not save cookie file.')
+      return
+    }
+    setCookieFiles(Array.isArray(data.files) ? data.files : [])
+    setCookieName('')
+    setCookieSites('')
+  }
+
+  async function deleteCookie(id: string) {
+    const response = await fetch(`${apiUrl.replace(/\/+$/, '')}/plugins/cookies`, {
+      method: 'POST',
+      headers: authHeaders(token, true),
+      body: JSON.stringify({ action: 'delete', id }),
+    })
+    const data = await response.json().catch(() => ({}))
+    if (response.ok && data.ok !== false) setCookieFiles(Array.isArray(data.files) ? data.files : [])
   }
 
   async function fetchConfigs(selectName?: string) {
@@ -561,6 +609,41 @@ export default function PluginsDialog({ open, onClose, apiUrl, token, online, on
                         Creating new instance: {selectedInstance}
                       </Typography>
                     ) : null}
+                  </Paper>
+                ) : null}
+                {selected.name === 'ytdlp' ? (
+                  <Paper variant="outlined" sx={{ p: 1.5 }}>
+                    <Stack spacing={1.25}>
+                      <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>Cookie files</Typography>
+                      <Typography variant="body2" color="text.secondary">
+                        Upload a Netscape cookies.txt for each site. The matching file is used for that site's downloads.
+                      </Typography>
+                      {cookieError ? <Alert severity="error">{cookieError}</Alert> : null}
+                      {cookieFiles.map((file) => (
+                        <Stack key={file.id} direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                          <Box sx={{ flex: 1, minWidth: 0 }}>
+                            <Typography variant="body2">{file.name}</Typography>
+                            <Typography variant="caption" color={file.signed_in ? 'text.secondary' : 'warning.main'}>
+                              {(file.sites || []).join(', ') || 'No sites detected'}
+                              {file.signed_in ? '' : ' — no login cookies'}
+                            </Typography>
+                          </Box>
+                          <Button size="small" color="error" onClick={() => void deleteCookie(file.id)}>Remove</Button>
+                        </Stack>
+                      ))}
+                      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+                        <TextField size="small" label="Name" placeholder="youtube" value={cookieName} onChange={(event) => setCookieName(event.target.value)} />
+                        <TextField size="small" label="Sites" placeholder="youtube.com, youtu.be" value={cookieSites} onChange={(event) => setCookieSites(event.target.value)} sx={{ flex: 1 }} />
+                        <Button variant="outlined" component="label">
+                          Upload cookies.txt
+                          <input hidden type="file" accept=".txt,text/plain" onChange={(event) => {
+                            const file = event.target.files?.[0]
+                            event.target.value = ''
+                            if (file) void uploadCookie(file)
+                          }} />
+                        </Button>
+                      </Stack>
+                    </Stack>
                   </Paper>
                 ) : null}
                 <Stack spacing={1.5}>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Alert,
   Box,
@@ -62,6 +62,42 @@ import type {
   UrlStageResult,
 } from '../types'
 
+const CLIENT_PREFS_KEY = 'medeia_client_prefs'
+
+type ClientPrefs = {
+  plugin?: string
+  instance?: string
+  pipePlugin?: string
+  pipeInstance?: string
+  probePlugin?: string
+  probeInstance?: string
+}
+
+function clientPrefsKey(url: string) {
+  return url.replace(/\/+$/, '')
+}
+
+function readClientPrefs(url: string): ClientPrefs {
+  try {
+    const all = JSON.parse(localStorage.getItem(CLIENT_PREFS_KEY) || '{}')
+    const saved = all[clientPrefsKey(url)]
+    return saved && typeof saved === 'object' ? saved : {}
+  } catch {
+    return {}
+  }
+}
+
+function writeClientPrefs(url: string, patch: ClientPrefs) {
+  try {
+    const all = JSON.parse(localStorage.getItem(CLIENT_PREFS_KEY) || '{}')
+    const key = clientPrefsKey(url)
+    all[key] = { ...(all[key] || {}), ...patch }
+    localStorage.setItem(CLIENT_PREFS_KEY, JSON.stringify(all))
+  } catch {
+    // This browser can keep working without saved preferences.
+  }
+}
+
 const FALLBACK_ACTIONS: ActionInfo[] = [
   { id: 'search', flag: '-search', label: 'Search', needs: ['query'] },
   { id: 'probe', flag: '-probe', label: 'Probe', needs: ['url'] },
@@ -72,6 +108,7 @@ export default function MedeiaPage() {
   const [apiUrl, setApiUrl] = useState(() => localStorage.getItem(STORAGE_URL_KEY) || defaultApiUrl())
   const [token, setToken] = useState(() => localStorage.getItem(STORAGE_TOKEN_KEY) || '')
   const [online, setOnline] = useState(false)
+  const clientPrefsReady = useRef(false)
   const [authRequired, setAuthRequired] = useState(false)
   const [versions, setVersions] = useState<Record<string, string>>({})
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -147,6 +184,7 @@ export default function MedeiaPage() {
   const [pipeInstance, setPipeInstance] = useState('')
   const [pipeTags, setPipeTags] = useState('')
   const [error, setError] = useState('')
+  const [ocrText, setOcrText] = useState('')
   const [busy, setBusy] = useState('')
   const [clearingJobsHistory, setClearingJobsHistory] = useState(false)
   const [pendingScrapeJobId, setPendingScrapeJobId] = useState('')
@@ -403,39 +441,56 @@ export default function MedeiaPage() {
     setActions(Array.isArray(catalog.actions) ? catalog.actions : [])
     setCommands(Array.isArray(catalog.commands) ? catalog.commands : [])
     const findInstances = (name: string) => pluginList.find((item) => item.name === name)?.instances || []
+    const saved = readClientPrefs(base)
+    const savedPlugin = saved.plugin && pluginList.some((item) => item.name === saved.plugin) ? saved.plugin : ''
+    if (savedPlugin) setPlugin(savedPlugin)
+    const scopePlugin = savedPlugin || plugin
     setInstance((current) => {
-      const list = findInstances(plugin)
+      const preferred = saved.instance
+      const list = findInstances(scopePlugin)
+      if (preferred && (preferred === '*' || list.includes(preferred))) return preferred
       if (list.length && current === '*' && action === 'search') return '*'
       if (current && list.includes(current)) return current
       if (action === 'search' && list.length) return '*'
       return list[0] || current || ''
     })
     setPipePlugin((current) => {
+      if (saved.pipePlugin && pluginList.some((item) => item.name === saved.pipePlugin)) return saved.pipePlugin
       if (pluginList.some((item) => item.name === current)) return current
       if (pluginList.some((item) => item.name === 'hydrusnetwork')) return 'hydrusnetwork'
       return pluginList[0]?.name || current
     })
     setPipeInstance((current) => {
-      const list = findInstances(pipePlugin)
+      const pluginName = saved.pipePlugin && pluginList.some((item) => item.name === saved.pipePlugin) ? saved.pipePlugin : pipePlugin
+      const list = findInstances(pluginName)
+      if (saved.pipeInstance && list.includes(saved.pipeInstance)) return saved.pipeInstance
       if (current && list.includes(current)) return current
       return list[0] || current || ''
     })
     setProbePlugin((current) => {
+      if (saved.probePlugin && pluginList.some((item) => item.name === saved.probePlugin)) return saved.probePlugin
       if (pluginList.some((item) => item.name === current)) return current
       if (pluginList.some((item) => item.name === 'hydrusnetwork')) return 'hydrusnetwork'
       return pluginList[0]?.name || current
     })
     setProbeInstance((current) => {
-      const list = findInstances(probePlugin)
+      const pluginName = saved.probePlugin && pluginList.some((item) => item.name === saved.probePlugin) ? saved.probePlugin : probePlugin
+      const list = findInstances(pluginName)
+      if (saved.probeInstance && list.includes(saved.probeInstance)) return saved.probeInstance
       if (current && list.includes(current)) return current
       return list[0] || current || ''
     })
+    clientPrefsReady.current = true
   }
 
   useEffect(() => {
     void refresh().catch(() => setOnline(false))
   }, [])
   useEffect(() => { setCommand('') }, [action, plugin, instance, query, querySpecials, url])
+  useEffect(() => {
+    if (!clientPrefsReady.current) return
+    writeClientPrefs(apiUrl, { plugin, instance, pipePlugin, pipeInstance, probePlugin, probeInstance })
+  }, [apiUrl, plugin, instance, pipePlugin, pipeInstance, probePlugin, probeInstance])
   useEffect(() => {
     setTitleEditing(false)
     setTitleDraft('')
@@ -554,6 +609,7 @@ export default function MedeiaPage() {
     if (nextPlugin !== plugin) setQuerySpecials({})
     setPlugin(nextPlugin)
     setInstance(resolvedInstance)
+    writeClientPrefs(apiUrl, { plugin: nextPlugin, instance: resolvedInstance })
     if (action === 'add') {
       setUploadStage(null)
       setStagedSelected(new Set())
@@ -561,14 +617,18 @@ export default function MedeiaPage() {
   }
 
   function handlePipePluginChange(name: string) {
+    const nextInstance = instancesFor(name)[0] || ''
     setPipePlugin(name)
-    setPipeInstance('')
+    setPipeInstance(nextInstance)
+    writeClientPrefs(apiUrl, { pipePlugin: name, pipeInstance: nextInstance })
   }
 
   function handleProbePluginChange(name: string) {
     setProbePlugin(name)
     const list = instancesFor(name)
-    setProbeInstance(list[0] || '')
+    const nextInstance = list[0] || ''
+    setProbeInstance(nextInstance)
+    writeClientPrefs(apiUrl, { probePlugin: name, probeInstance: nextInstance })
   }
 
   async function runProbeDownload() {
@@ -728,8 +788,14 @@ export default function MedeiaPage() {
     try {
       const data = await postApi(apiUrl, '/probe', { url: probeUrl }, token)
       setProbe(data)
+      if (Array.isArray(data.result_table?.columns) && data.result_table.columns.length) {
+        setTable(resultTable(data.result_table))
+      }
       const nativeFormats = Array.isArray(data.formats) ? data.formats : []
-      setProbeFormat(nativeFormats.length === 1 ? nativeFormats[0].id : '')
+      const playlistDefault = data.playlist
+        ? nativeFormats.find((row: { id?: string }) => row.id === '720')?.id || nativeFormats[0]?.id || ''
+        : ''
+      setProbeFormat(nativeFormats.length === 1 ? nativeFormats[0].id : playlistDefault)
       setProbeFilter('all')
       setProbeTags('')
       const optionDefaults: Record<string, string> = {}
@@ -1005,6 +1071,24 @@ export default function MedeiaPage() {
     }
   }
 
+  async function extractOcr() {
+    setBusy('ocr')
+    setError('')
+    setOcrText('')
+    try {
+      const data = await postApi(apiUrl, '/ocr/note', {
+        hash: detailPlaybackMeta.hash,
+        instance: detailPlaybackMeta.instance,
+        path: detailPathValue,
+      }, token)
+      setOcrText(String(data.text || data.message || 'No text found.'))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy('')
+    }
+  }
+
   async function editTitle(title: string) {
     const target = detailTarget()
     const nextTitle = title.trim()
@@ -1082,6 +1166,7 @@ export default function MedeiaPage() {
         instance: pipeInstance,
         tags,
         targets,
+        format: probe?.playlist ? probeFormat : '',
       }, token)
       registerJob(start as JobSnapshot)
       const destination = `${pipePlugin || 'plugin'}${pipeInstance ? ` / ${pipeInstance}` : ''}`
@@ -1453,6 +1538,12 @@ export default function MedeiaPage() {
     && (isLocalPath(detailPathValue) || /^https?:\/\//i.test(detailPathValue))
     && isMpvPlayableTarget(detailPathValue, detailPlaybackMeta.mime, detailPlaybackMeta.ext)
   ) ? detailPathValue : ''
+  const detailImage = (() => {
+    const mime = detailPlaybackMeta.mime.toLowerCase()
+    const ext = detailPlaybackMeta.ext.toLowerCase().replace(/^\./, '')
+    if (mime.startsWith('image/')) return true
+    return ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'tif', 'tiff'].includes(ext)
+  })()
   const detailBookTarget = (
     bookReaderAvailable
     && detailPathValue
@@ -1758,7 +1849,8 @@ export default function MedeiaPage() {
               job={job}
               online={online}
               busy={busy}
-              searching={busy === 'search'}
+              searching={busy === 'search' || busy === 'probe'}
+              loadingLabel={busy === 'probe' ? 'Probing…' : 'Searching…'}
               canGoPrevious={historyAvailability.previous}
               canGoNext={historyAvailability.next}
               navigateHistory={navigateHistory}
@@ -1778,6 +1870,9 @@ export default function MedeiaPage() {
                 online={online}
                 mpvAvailable={mpvAvailable}
                 bookReaderAvailable={bookReaderAvailable}
+                ocrAvailable={detailImage && Boolean(detailPlaybackMeta.hash || detailPathValue)}
+                ocrText={ocrText}
+                extractOcr={extractOcr}
                 busy={busy}
                 playInMpv={playInMpv}
                 tagEditable={tagEditable}
@@ -1848,6 +1943,7 @@ export default function MedeiaPage() {
                 pipeTargetValues={pipeTargetValues}
                 setPipeTargetValues={setPipeTargetValues}
                 pipeTargetsLoading={pipeTargetsLoading}
+                formatHint={probe?.playlist && probeFormat ? (probe.formats.find((row) => row.id === probeFormat)?.label || probeFormat) : ''}
               />
             ) : null}
 
@@ -2063,6 +2159,19 @@ export default function MedeiaPage() {
         jobDetail={jobDetail}
         onClearHistory={clearHistory}
         clearingHistory={clearingJobsHistory}
+        onLoadFiles={async (selected) => {
+          const data = await postApi(apiUrl, '/jobs/load', { job_id: selected.job_id }, token)
+          if (data.columns?.length) {
+            setTable(resultTable(data))
+            closeJobs()
+          }
+        }}
+        onLoadResults={(selected) => {
+          if (selected.result?.columns?.length) {
+            setTable(resultTable(selected.result))
+            closeJobs()
+          }
+        }}
       />
     </Box>
   )

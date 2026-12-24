@@ -33,6 +33,9 @@ type Props = {
   online: boolean
   mpvAvailable: boolean
   bookReaderAvailable: boolean
+  ocrAvailable: boolean
+  ocrText: string
+  extractOcr: () => void | Promise<void>
   busy: string
   playInMpv: (path: string, meta?: PlaybackMeta) => void | Promise<void>
   tagEditable: boolean
@@ -94,6 +97,9 @@ export default function ItemDetailsPanel({
   online,
   mpvAvailable,
   bookReaderAvailable,
+  ocrAvailable,
+  ocrText,
+  extractOcr,
   busy,
   playInMpv,
   tagEditable,
@@ -179,10 +185,18 @@ export default function ItemDetailsPanel({
   }
   return (
     <Paper variant="outlined" sx={{ p: 2, mb: hasTable ? 2 : 0 }}>
+      {ocrText ? (
+        <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', mb: 1.5 }}>{ocrText}</Typography>
+      ) : null}
       <Stack direction="row" spacing={1} sx={{ justifyContent: 'space-between', alignItems: 'flex-start', mb: 1.5 }}>
         <Typography variant="h6" sx={{ fontWeight: 700, lineHeight: 1.3 }}>
           {detailTitle}
         </Typography>
+        {ocrAvailable ? (
+          <Button size="small" variant="outlined" disabled={!online || busy === 'ocr'} onClick={() => void extractOcr()}>
+            {busy === 'ocr' ? 'Reading…' : 'Extract text'}
+          </Button>
+        ) : null}
         {tagEditable && scrapeItem ? (
           <Button
             size="small"

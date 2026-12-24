@@ -381,7 +381,7 @@ export default function ProbeResultCard({
                           </>
                         ) : (
                           <>
-                            <TableCell>{row.id}</TableCell>
+                            <TableCell>{row.label || row.id}</TableCell>
                             <TableCell>{kindLabel(row.kind)}</TableCell>
                             <TableCell>{row.ext}</TableCell>
                             <TableCell>{row.resolution}</TableCell>
@@ -401,6 +401,11 @@ export default function ProbeResultCard({
                 No formats match this filter.
               </Typography>
             ) : null}
+            {probe.playlist ? (
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
+                Choose a format here. Download the videos from the result table below.
+              </Typography>
+            ) : (
             <Paper variant="outlined" sx={{ mt: 2, p: 2 }}>
               <Typography variant="subtitle2" sx={{ mb: 0.5 }}>Download selected format</Typography>
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
@@ -510,6 +515,7 @@ export default function ProbeResultCard({
                 />
               ) : null}
             </Paper>
+            )}
           </>
         ) : null}
       </CardContent>

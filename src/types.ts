@@ -74,7 +74,7 @@ export type DetailLink = { href: string; label: string }
 export type DetailField = { label: string; value: string; href?: string; links?: DetailLink[] }
 export type TagGroup = { namespace: string; values: string[] }
 export type JobStage = { index: number; label: string; status: string; percent: number; done: number; total: number; state: string }
-export type JobTransfer = { label: string; completed: number; total: number; percent: number; state: string }
+export type JobTransfer = { label: string; completed: number; total: number; percent: number; state: string; path?: string }
 export type ItemDetails = {
   title?: string
   fields: DetailField[]
