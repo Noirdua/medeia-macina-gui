@@ -29,6 +29,7 @@ type Props = {
   someStagedSelected: boolean
   uploadPath: string
   plugin: string
+  defaultStore?: string
   instance: string
   uploadTagsAllowed: boolean
   uploadTags: string
@@ -51,6 +52,7 @@ export default function UploadStagingCard({
   someStagedSelected,
   uploadPath,
   plugin,
+  defaultStore = 'hydrusnetwork',
   instance,
   uploadTagsAllowed,
   uploadTags,
@@ -69,7 +71,7 @@ export default function UploadStagingCard({
             <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>Upload staging</Typography>
             <Typography variant="body2" color="text.secondary">
               {uploadStage.count || stagedFiles.length} file(s) from {uploadStage.path || uploadPath}
-              {' '}→ {uploadStage.plugin || plugin || 'hydrusnetwork'}{uploadStage.instance ? ` / ${uploadStage.instance}` : ''}
+              {' '}→ {uploadStage.plugin || plugin || defaultStore}{uploadStage.instance ? ` / ${uploadStage.instance}` : ''}
             </Typography>
             {uploadStage.skipped_unsupported ? (
               <Typography variant="caption" color="text.secondary">
