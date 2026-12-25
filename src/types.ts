@@ -248,6 +248,12 @@ export type AvailablePlugin = {
   author: string
   description: string
   path?: string
+  /** Catalog version (same as `version`). */
+  available_version?: string
+  /** Locally installed PLUGIN_VERSION, or '' when not installed. */
+  installed_version?: string
+  /** Installed copy differs from the catalog (version or files). */
+  update_available?: boolean
 }
 export type PluginInstallResult = {
   name: string
@@ -270,6 +276,8 @@ export type PluginConfigEntry = {
   instances?: PluginConfigInstance[]
   config_key?: string
   auth?: { kind?: string; status?: Record<string, unknown> } | null
+  /** Locally installed PLUGIN_VERSION. */
+  version?: string
 }
 export type CommandInfo = {
   name: string

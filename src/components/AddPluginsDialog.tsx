@@ -294,6 +294,23 @@ export default function AddPluginsDialog({ open, onClose, apiUrl, token, onInsta
                 {available.map((plugin) => {
                   const rowResult = results.find((row) => row.name === plugin.name)
                   const isCurrent = busy && current === plugin.name
+                  const updateAvailable = Boolean(plugin.installed && plugin.update_available)
+                  const availableVersion = String(plugin.available_version || plugin.version || '')
+                  const installedVersion = String(plugin.installed_version || '')
+                  let versionLabel = ''
+                  if (updateAvailable) {
+                    if (installedVersion && availableVersion && installedVersion !== availableVersion) {
+                      versionLabel = `v${installedVersion} → v${availableVersion}`
+                    } else {
+                      const shown = installedVersion || availableVersion
+                      versionLabel = shown ? `v${shown} (update available)` : 'update available'
+                    }
+                  } else if (plugin.installed) {
+                    const shown = installedVersion || String(plugin.version || '')
+                    versionLabel = shown ? `v${shown}` : ''
+                  } else {
+                    versionLabel = availableVersion ? `v${availableVersion}` : ''
+                  }
                   return (
                     <Box
                       key={plugin.name}
@@ -318,8 +335,19 @@ export default function AddPluginsDialog({ open, onClose, apiUrl, token, onInsta
                       <Box sx={{ flex: 1, minWidth: 0 }}>
                         <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
                           <Typography variant="body2" sx={{ fontWeight: 600 }}>{plugin.name}</Typography>
-                          {plugin.version ? <Chip size="small" label={`v${plugin.version}`} /> : null}
-                          {plugin.installed ? <Chip size="small" color="success" label="Installed" /> : null}
+                          {versionLabel ? (
+                            <Chip
+                              size="small"
+                              color={updateAvailable ? 'warning' : 'default'}
+                              variant={updateAvailable ? 'outlined' : 'filled'}
+                              label={versionLabel}
+                            />
+                          ) : null}
+                          {updateAvailable ? (
+                            <Chip size="small" color="warning" label="Update available" />
+                          ) : plugin.installed ? (
+                            <Chip size="small" color="success" label="Installed" />
+                          ) : null}
                           {isCurrent ? <Chip size="small" color="info" label="Installing…" /> : null}
                           {!isCurrent && rowResult ? (
                             <Chip
@@ -357,11 +385,14 @@ export default function AddPluginsDialog({ open, onClose, apiUrl, token, onInsta
                         ) : null}
                         <Button
                           size="small"
-                          variant={plugin.installed ? 'outlined' : 'contained'}
+                          variant={plugin.installed && !updateAvailable ? 'outlined' : 'contained'}
+                          color={updateAvailable ? 'warning' : 'primary'}
                           onClick={() => void install([plugin.name], plugin.installed)}
                           disabled={busy || loading}
                         >
-                          {isCurrent ? 'Installing…' : plugin.installed ? 'Reinstall' : 'Install'}
+                          {isCurrent
+                            ? updateAvailable ? 'Updating…' : 'Installing…'
+                            : updateAvailable ? 'Update' : plugin.installed ? 'Reinstall' : 'Install'}
                         </Button>
                       </Stack>
                     </Box>

@@ -413,7 +413,7 @@ export default function PluginsDialog({ open, onClose, apiUrl, token, online, on
               >
                 <ListItemText
                   primary={entry.label || entry.name}
-                  secondary={entry.name}
+                  secondary={entry.version ? `${entry.name} · v${entry.version}` : entry.name}
                   primaryTypographyProps={{ variant: 'body2', fontWeight: 600 }}
                   secondaryTypographyProps={{ variant: 'caption' }}
                 />
@@ -427,6 +427,11 @@ export default function PluginsDialog({ open, onClose, apiUrl, token, online, on
                 <Box>
                   <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>{selected.label || selected.name}</Typography>
                   <Typography variant="body2" color="text.secondary">{selected.description || selected.name}</Typography>
+                  {selected.version ? (
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>
+                      Installed version: v{selected.version}
+                    </Typography>
+                  ) : null}
                   {selected.helper ? <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>{selected.helper}</Typography> : null}
                 </Box>
                 {error ? <Alert severity="error">{error}</Alert> : null}
