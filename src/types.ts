@@ -254,6 +254,8 @@ export type AvailablePlugin = {
   installed_version?: string
   /** Installed copy differs from the catalog (version or files). */
   update_available?: boolean
+  /** Why an update is available: 'version' (newer PLUGIN_VERSION), 'files' (same version, files changed), or ''. */
+  update_reason?: 'version' | 'files' | ''
 }
 export type PluginInstallResult = {
   name: string
