@@ -52,6 +52,7 @@ export default function AddPluginsDialog({ open, onClose, apiUrl, token, onInsta
   const [uninstalling, setUninstalling] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [updatingAll, setUpdatingAll] = useState(false)
 
   useEffect(() => {
     if (!open) return
@@ -73,7 +74,8 @@ export default function AddPluginsDialog({ open, onClose, apiUrl, token, onInsta
       const branchValue = String(data.branch || 'main')
       setSource(sourceValue)
       setBranch(branchValue)
-      await loadAvailable(sourceValue, branchValue)
+      // Reuse a recent server-side sync on open; "Load plugins" forces a refresh.
+      await loadAvailable(sourceValue, branchValue, false)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -81,7 +83,7 @@ export default function AddPluginsDialog({ open, onClose, apiUrl, token, onInsta
     }
   }
 
-  async function loadAvailable(sourceValue = source, branchValue = branch) {
+  async function loadAvailable(sourceValue = source, branchValue = branch, refresh = true) {
     setLoading(true)
     setError('')
     setNotice('')
@@ -89,7 +91,7 @@ export default function AddPluginsDialog({ open, onClose, apiUrl, token, onInsta
       const response = await fetch(`${base}/plugins/available`, {
         method: 'POST',
         headers: authHeaders(token, true),
-        body: JSON.stringify({ source: sourceValue, branch: branchValue }),
+        body: JSON.stringify({ source: sourceValue, branch: branchValue, refresh }),
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok || data.ok === false) throw new Error(data.error || `Could not load plugin catalog (${response.status})`)
@@ -194,6 +196,19 @@ export default function AddPluginsDialog({ open, onClose, apiUrl, token, onInsta
   }
 
   const selectedNames = selected.filter((name) => available.some((item) => item.name === name))
+  const outdatedPlugins = available.filter((plugin) => plugin.installed && plugin.update_available)
+
+  async function updateAll() {
+    const names = outdatedPlugins.map((plugin) => plugin.name)
+    if (!names.length) return
+    setUpdatingAll(true)
+    try {
+      // One batch install job updates every outdated plugin.
+      await install(names, true)
+    } finally {
+      setUpdatingAll(false)
+    }
+  }
   const total = Number(installStatus?.total || 0)
   const completed = Number(installStatus?.completed || 0)
   const current = String(installStatus?.current || '')
@@ -274,6 +289,18 @@ export default function AddPluginsDialog({ open, onClose, apiUrl, token, onInsta
             <Button size="small" onClick={() => setSelected([])} disabled={busy || !selectedNames.length}>
               Clear
             </Button>
+            {outdatedPlugins.length > 0 || updatingAll ? (
+              <Button
+                size="small"
+                variant="contained"
+                color="warning"
+                onClick={() => void updateAll()}
+                disabled={loading || busy || outdatedPlugins.length === 0}
+                title={`Update ${outdatedPlugins.length} plugin${outdatedPlugins.length === 1 ? '' : 's'} with a newer version or changed files`}
+              >
+                {updatingAll ? `Updating all (${completed}/${total || outdatedPlugins.length})…` : `Update all (${outdatedPlugins.length})`}
+              </Button>
+            ) : null}
             <Button
               size="small"
               variant="contained"
@@ -298,12 +325,19 @@ export default function AddPluginsDialog({ open, onClose, apiUrl, token, onInsta
                   const availableVersion = String(plugin.available_version || plugin.version || '')
                   const installedVersion = String(plugin.installed_version || '')
                   let versionLabel = ''
+                  let versionTitle = ''
+                  const versionChanged = Boolean(
+                    installedVersion && availableVersion && installedVersion !== availableVersion,
+                  )
+                  const filesOnlyUpdate = updateAvailable && !versionChanged
                   if (updateAvailable) {
-                    if (installedVersion && availableVersion && installedVersion !== availableVersion) {
+                    if (versionChanged) {
                       versionLabel = `v${installedVersion} → v${availableVersion}`
+                      versionTitle = `Installed v${installedVersion}; the plugin repository has v${availableVersion}`
                     } else {
                       const shown = installedVersion || availableVersion
-                      versionLabel = shown ? `v${shown} (update available)` : 'update available'
+                      versionLabel = shown ? `v${shown} · code updated` : 'code updated'
+                      versionTitle = 'Files changed in the plugin repository without a version bump'
                     }
                   } else if (plugin.installed) {
                     const shown = installedVersion || String(plugin.version || '')
@@ -341,10 +375,20 @@ export default function AddPluginsDialog({ open, onClose, apiUrl, token, onInsta
                               color={updateAvailable ? 'warning' : 'default'}
                               variant={updateAvailable ? 'outlined' : 'filled'}
                               label={versionLabel}
+                              title={versionTitle || undefined}
                             />
                           ) : null}
                           {updateAvailable ? (
-                            <Chip size="small" color="warning" label="Update available" />
+                            <Chip
+                              size="small"
+                              color="warning"
+                              label={filesOnlyUpdate ? 'Files updated' : 'Update available'}
+                              title={
+                                filesOnlyUpdate
+                                  ? 'Files changed in the plugin repository without a version bump'
+                                  : undefined
+                              }
+                            />
                           ) : plugin.installed ? (
                             <Chip size="small" color="success" label="Installed" />
                           ) : null}
