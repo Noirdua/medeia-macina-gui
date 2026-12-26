@@ -98,6 +98,8 @@ function writeClientPrefs(url: string, patch: ClientPrefs) {
   }
 }
 
+const EMPTY_SELECTION = new Set<number>()
+
 const FALLBACK_ACTIONS: ActionInfo[] = [
   { id: 'search', flag: '-search', label: 'Search', needs: ['query'] },
   { id: 'probe', flag: '-probe', label: 'Probe', needs: ['url'] },
@@ -152,9 +154,11 @@ export default function MedeiaPage() {
   const [pipeTargetFields, setPipeTargetFields] = useState<UploadTargetField[]>([])
   const [pipeTargetValues, setPipeTargetValues] = useState<Record<string, string>>({})
   const [pipeTargetsLoading, setPipeTargetsLoading] = useState(false)
-  const [submissionNotice, setSubmissionNotice] = useState('')
+  const [noticesByScope, setNoticesByScope] = useState<Record<string, string>>({})
   const [command, setCommand] = useState('')
-  const [table, setTable] = useState<ResultTable | null>(null)
+  // Result tables are kept per workbench mode so a Probe playlist table never
+  // shows on Search/Upload and Search results never show on Probe/Upload.
+  const [tablesByMode, setTablesByMode] = useState<Record<string, ResultTable | null>>({})
   const [tagDraft, setTagDraft] = useState('')
   const [editingTag, setEditingTag] = useState('')
   const [titleEditing, setTitleEditing] = useState(false)
@@ -180,16 +184,69 @@ export default function MedeiaPage() {
   const [deleteHydrusPlugin, setDeleteHydrusPlugin] = useState('hydrusnetwork')
   const [deleteBulkIndices, setDeleteBulkIndices] = useState<number[]>([])
   const [deletingFile, setDeletingFile] = useState(false)
-  const [selectedRows, setSelectedRows] = useState<Set<number>>(new Set())
+  const [selectedRowsByMode, setSelectedRowsByMode] = useState<Record<string, Set<number>>>({})
   const [pipePlugin, setPipePlugin] = useState('hydrusnetwork')
   const [pipeInstance, setPipeInstance] = useState('')
   const [pipeTags, setPipeTags] = useState('')
-  const [error, setError] = useState('')
+  const [errorsByScope, setErrorsByScope] = useState<Record<string, string>>({})
   const [ocrText, setOcrText] = useState('')
   const [busy, setBusy] = useState('')
   const [clearingJobsHistory, setClearingJobsHistory] = useState(false)
   const [pendingScrapeJobId, setPendingScrapeJobId] = useState('')
   const [page, setPage] = useState<'workbench' | 'advanced'>('workbench')
+  const tableModeRef = useRef(action)
+  tableModeRef.current = action
+  const messageScopeRef = useRef('search')
+  messageScopeRef.current = page === 'advanced' ? 'advanced' : action
+
+  const table = tablesByMode[action] ?? null
+  const selectedRows = selectedRowsByMode[action] ?? EMPTY_SELECTION
+
+  function setSelectedRows(update: Set<number> | ((prev: Set<number>) => Set<number>)) {
+    const mode = tableModeRef.current || 'search'
+    setSelectedRowsByMode((prev) => {
+      const current = prev[mode] ?? EMPTY_SELECTION
+      const next = typeof update === 'function' ? update(current) : update
+      if (next === current) return prev
+      return { ...prev, [mode]: next }
+    })
+  }
+  const error = errorsByScope[messageScopeRef.current] ?? ''
+  const submissionNotice = noticesByScope[messageScopeRef.current] ?? ''
+
+  function setTable(
+    update: ResultTable | null | ((prev: ResultTable | null) => ResultTable | null),
+    owner?: string,
+  ) {
+    const mode = owner || tableModeRef.current || 'search'
+    setTablesByMode((prev) => {
+      const current = prev[mode] ?? null
+      const next = typeof update === 'function' ? update(current) : update
+      if (next === current) return prev
+      return { ...prev, [mode]: next }
+    })
+  }
+
+  function setScopedMessage(
+    setter: typeof setErrorsByScope,
+    value: string | ((prev: string) => string),
+    owner?: string,
+  ) {
+    const scope = owner || messageScopeRef.current
+    setter((prev) => {
+      const current = prev[scope] ?? ''
+      const next = typeof value === 'function' ? value(current) : value
+      return current === next ? prev : { ...prev, [scope]: next }
+    })
+  }
+
+  function setError(value: string | ((prev: string) => string), owner?: string) {
+    setScopedMessage(setErrorsByScope, value, owner)
+  }
+
+  function setSubmissionNotice(value: string | ((prev: string) => string), owner?: string) {
+    setScopedMessage(setNoticesByScope, value, owner)
+  }
   const [historyAvailability, setHistoryAvailability] = useState({ previous: false, next: false })
 
   const {
@@ -507,10 +564,23 @@ export default function MedeiaPage() {
     setUrlDraft('')
     setEditingUrl('')
   }, [table?.details?.target?.hash, table?.details?.target?.instance])
+  const seenTablesRef = useRef<Record<string, ResultTable | null>>({})
   useEffect(() => {
-    setSelectedRows(new Set())
-    setPipeTags('')
-  }, [table])
+    const previous = seenTablesRef.current
+    seenTablesRef.current = tablesByMode
+    const changedModes = Array.from(new Set([...Object.keys(previous), ...Object.keys(tablesByMode)]))
+      .filter((mode) => (previous[mode] ?? null) !== (tablesByMode[mode] ?? null))
+    if (!changedModes.length) return
+    // Clear row selection only for the mode whose table was replaced, not when switching modes.
+    setSelectedRowsByMode((prev) => {
+      let next = prev
+      for (const mode of changedModes) {
+        if (next[mode]?.size) next = { ...next, [mode]: new Set() }
+      }
+      return next
+    })
+    if (changedModes.includes(tableModeRef.current)) setPipeTags('')
+  }, [tablesByMode])
 
   const toggleRow = useCallback((index: number) => {
     setSelectedRows((prev) => {
@@ -646,7 +716,7 @@ export default function MedeiaPage() {
       (field) => field.required && !String(probeTargetValues[field.key] || '').trim(),
     )
     if (missingTargetField) {
-      setError(`${missingTargetField.label || missingTargetField.key} is required for ${probePlugin} downloads.`)
+      setError(`${missingTargetField.label || missingTargetField.key} is required for ${probePlugin} downloads.`, 'probe')
       return
     }
     const selectedFormat = probe.formats?.find((row) => row.id === probeFormat)
@@ -706,16 +776,16 @@ export default function MedeiaPage() {
     setProbeTags('')
     setProbeOptions({})
     setUrl('')
-    setSubmissionNotice(`Download submitted: ${formatLabel} → ${destinationLabel}. Track progress at the bottom of the page.`)
+    setSubmissionNotice(`Download submitted: ${formatLabel} → ${destinationLabel}. Track progress at the bottom of the page.`, 'probe')
     setCommand(nextCommand)
     setBusy('run')
-    setError('')
+    setError('', 'probe')
     try {
       const start = await postApi(apiUrl, '/run', { command: nextCommand, tokens }, token)
       registerJob(start as JobSnapshot)
     } catch (err) {
-      setSubmissionNotice('')
-      setError(err instanceof Error ? err.message : String(err))
+      setSubmissionNotice('', 'probe')
+      setError(err instanceof Error ? err.message : String(err), 'probe')
     } finally {
       setBusy('')
     }
@@ -791,14 +861,15 @@ export default function MedeiaPage() {
     setProbeFilter('all')
     setProbeTags('')
     setProbeOptions({})
-    setSubmissionNotice('')
+    setSubmissionNotice('', 'probe')
     setBusy('probe')
-    setError('')
+    setError('', 'probe')
+    setTable(null, 'probe')
     try {
       const data = await postApi(apiUrl, '/probe', { url: probeUrl }, token)
       setProbe(data)
       if (Array.isArray(data.result_table?.columns) && data.result_table.columns.length) {
-        setTable(resultTable(data.result_table))
+        setTable(resultTable(data.result_table), 'probe')
       }
       const nativeFormats = Array.isArray(data.formats) ? data.formats : []
       const playlistDefault = data.playlist
@@ -818,7 +889,7 @@ export default function MedeiaPage() {
       if (data.url) setUrl(data.url)
     } catch (err) {
       setProbe(null)
-      setError(err instanceof Error ? err.message : String(err))
+      setError(err instanceof Error ? err.message : String(err), 'probe')
     } finally {
       setBusy('')
     }
@@ -1467,18 +1538,20 @@ export default function MedeiaPage() {
     const finalCommand = command || builtCommand()
     const isSearch = action === 'search' || /^file\s+-search\b/i.test(finalCommand)
     const directSearch = isSearch && !finalCommand.includes('|')
+    // Keep a Search error with Search even if the user switches modes while it runs.
+    const searchOwner = directSearch && action === 'search' ? 'search' : undefined
     setBusy(directSearch ? 'search' : 'run')
-    setError('')
+    setError('', searchOwner)
     try {
       if (directSearch) {
         const data = await postApi(apiUrl, '/search', { command: finalCommand }, token)
-        setTable(resultTable(data))
+        setTable(resultTable(data), 'search')
         return
       }
       const start = await postApi(apiUrl, '/run', { command: finalCommand }, token)
       registerJob(start as JobSnapshot)
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(err instanceof Error ? err.message : String(err), searchOwner)
     } finally {
       setBusy('')
     }
@@ -1767,7 +1840,7 @@ export default function MedeiaPage() {
       <Container maxWidth="lg" sx={{ pt: { xs: 2, md: 3 } }}>
         {error ? <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert> : null}
         {submissionNotice ? <Alert severity="success" sx={{ mb: 2 }} onClose={() => setSubmissionNotice('')}>{submissionNotice}</Alert> : null}
-        {busy === 'probe' ? <Alert severity="info" sx={{ mb: 2 }}>Probing URL…</Alert> : null}
+        {page === 'workbench' && action === 'probe' && busy === 'probe' ? <Alert severity="info" sx={{ mb: 2 }}>Probing URL…</Alert> : null}
 
         {page === 'workbench' ? (
           <>
@@ -1833,7 +1906,7 @@ export default function MedeiaPage() {
           />
         ) : null}
 
-        {probe ? (
+        {action === 'probe' && probe ? (
           <ProbeResultCard
             probe={probe}
             setProbe={setProbe}
@@ -1880,8 +1953,8 @@ export default function MedeiaPage() {
               job={job}
               online={online}
               busy={busy}
-              searching={busy === 'search' || busy === 'probe'}
-              loadingLabel={busy === 'probe' ? 'Probing…' : 'Searching…'}
+              searching={action === 'probe' ? busy === 'probe' : action === 'search' ? busy === 'search' : false}
+              loadingLabel={action === 'probe' ? 'Probing…' : 'Searching…'}
               canGoPrevious={historyAvailability.previous}
               canGoNext={historyAvailability.next}
               navigateHistory={navigateHistory}
