@@ -84,11 +84,35 @@ export default function JobsDialog({
                         </Stack>
                         <Typography variant="caption" color="text.secondary">{job.percent || 0}%</Typography>
                       </Stack>
-                      <Typography variant="body2" sx={{ mt: 0.75, wordBreak: 'break-all' }}>
+                      <Typography
+                        variant="body2"
+                        title={job.command || job.job_id}
+                        sx={{
+                          mt: 0.75,
+                          overflowWrap: 'anywhere',
+                          overflow: 'hidden',
+                          display: '-webkit-box',
+                          WebkitLineClamp: 3,
+                          WebkitBoxOrient: 'vertical',
+                        }}
+                      >
                         {job.command || job.job_id}
                       </Typography>
                       {job.status_text && job.status !== 'completed' ? (
-                        <Typography variant="caption" color="text.secondary">{job.status_text}</Typography>
+                        <Typography
+                          variant="caption"
+                          color="text.secondary"
+                          title={job.status_text}
+                          sx={{
+                            display: '-webkit-box',
+                            overflow: 'hidden',
+                            overflowWrap: 'anywhere',
+                            WebkitLineClamp: 2,
+                            WebkitBoxOrient: 'vertical',
+                          }}
+                        >
+                          {job.status_text}
+                        </Typography>
                       ) : null}
                     </Box>
                   </ListItemButton>
