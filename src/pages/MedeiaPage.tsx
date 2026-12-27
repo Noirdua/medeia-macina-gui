@@ -23,6 +23,12 @@ import DestinationPanel from '../components/DestinationPanel'
 import ItemDetailsPanel from '../components/ItemDetailsPanel'
 import PipelineConsoleAccordion from '../components/PipelineConsoleAccordion'
 import ProbeResultCard from '../components/ProbeResultCard'
+import {
+  isDownloadableProbeRow,
+  probeAllowsMultiSelect,
+  probeDownloadUrlArgs,
+  probeRowDownloadUrls,
+} from '../lib/probeSelection'
 import ResultTablePanel from '../components/ResultTablePanel'
 import ResultsCardHeader from '../components/ResultsCardHeader'
 import MpvMediaLink, { type PlaybackMeta } from '../components/MpvMediaLink'
@@ -133,6 +139,7 @@ export default function MedeiaPage() {
   const [url, setUrl] = useState('')
   const [probe, setProbe] = useState<Probe | null>(null)
   const [probeFormat, setProbeFormat] = useState('')
+  const [probeSelectedIds, setProbeSelectedIds] = useState<string[]>([])
   const [probeFilter, setProbeFilter] = useState<string>('all')
   const [probePlugin, setProbePlugin] = useState('hydrusnetwork')
   const [probeInstance, setProbeInstance] = useState('')
@@ -710,6 +717,77 @@ export default function MedeiaPage() {
     writeClientPrefs(apiUrl, { probePlugin: name, probeInstance: nextInstance })
   }
 
+  function toggleProbeSelected(id: string) {
+    setProbeSelectedIds((prev) => (prev.includes(id) ? prev.filter((value) => value !== id) : [...prev, id]))
+  }
+
+  async function runProbeMultiDownload(scope: 'selected' | 'all') {
+    if (!probe) return
+    const missingTargetField = probeTargetFields.find(
+      (field) => field.required && !String(probeTargetValues[field.key] || '').trim(),
+    )
+    if (missingTargetField) {
+      setError(`${missingTargetField.label || missingTargetField.key} is required for ${probePlugin} downloads.`, 'probe')
+      return
+    }
+    const selectedIds = new Set(probeSelectedIds)
+    const rows = scope === 'all'
+      ? filteredProbeFormats.filter(isDownloadableProbeRow)
+      : probeFormats.filter((row) => selectedIds.has(row.id) && isDownloadableProbeRow(row))
+    const urls = probeRowDownloadUrls(rows)
+    if (!urls.length) return
+    const targetInstances = instancesFor(probePlugin)
+    const tagsAllowed = Boolean(plugins.find((item) => item.name === probePlugin)?.supports_tags)
+    const targetQuery = Object.entries(probeTargetValues)
+      .filter(([key, value]) => key.trim() && String(value || '').trim())
+      .map(([key, value]) => {
+        const text = String(value).trim()
+        const formatted = /[\s,"\[\]]/.test(text) ? `"${text.replace(/"/g, '')}"` : text
+        return `${key}:${formatted}`
+      })
+      .join(',')
+    const downloadPlugin = probe.download_plugin !== undefined ? probe.download_plugin : (probe.plugin || 'ytdlp')
+    const tokens: string[] = ['file', '-download', ...probeDownloadUrlArgs(urls)]
+    if (downloadPlugin && downloadPlugin !== 'direct') tokens.push('-plugin', downloadPlugin)
+    tokens.push('|', 'file', '-add', '-plugin', probePlugin)
+    if (targetInstances.length > 0) tokens.push('-instance', probeInstance)
+    if (targetQuery) tokens.push('-query', targetQuery)
+    const tags = tagsAllowed
+      ? probeTags.split(/[\n,]/).map((value) => value.trim()).filter(Boolean)
+      : []
+    if (tags.length && targetInstances.length > 0) {
+      tokens.push('|', 'metadata', '-add', '-instance', probeInstance, '-tag', tags.join(','))
+    }
+    const quoteToken = (token: string) => (
+      token === '|' ? '|' : /[\s"|]/.test(token) ? `"${token.replace(/"/g, '')}"` : token
+    )
+    const nextCommand = tokens.map(quoteToken).join(' ')
+    const destinationLabel = `${probePlugin}${targetInstances.length > 0 && probeInstance ? ` / ${probeInstance}` : ''}`
+    const countLabel = urls.length === 1
+      ? (rows[0]?.label || rows[0]?.id || '1 file')
+      : `${urls.length} files`
+    setProbe(null)
+    setProbeFormat('')
+    setProbeSelectedIds([])
+    setProbeFilter('all')
+    setProbeTags('')
+    setProbeOptions({})
+    setUrl('')
+    setSubmissionNotice(`Download submitted: ${countLabel} → ${destinationLabel}. Track progress at the bottom of the page.`, 'probe')
+    setCommand(nextCommand)
+    setBusy('run')
+    setError('', 'probe')
+    try {
+      const start = await postApi(apiUrl, '/run', { command: nextCommand, tokens }, token)
+      registerJob(start as JobSnapshot)
+    } catch (err) {
+      setSubmissionNotice('', 'probe')
+      setError(err instanceof Error ? err.message : String(err), 'probe')
+    } finally {
+      setBusy('')
+    }
+  }
+
   async function runProbeDownload() {
     if (!probe || !probeFormat) return
     const missingTargetField = probeTargetFields.find(
@@ -772,6 +850,7 @@ export default function MedeiaPage() {
     const destinationLabel = `${probePlugin}${targetInstances.length > 0 && probeInstance ? ` / ${probeInstance}` : ''}`
     setProbe(null)
     setProbeFormat('')
+    setProbeSelectedIds([])
     setProbeFilter('all')
     setProbeTags('')
     setProbeOptions({})
@@ -858,6 +937,7 @@ export default function MedeiaPage() {
     setUrl(probeUrl)
     setProbe(null)
     setProbeFormat('')
+    setProbeSelectedIds([])
     setProbeFilter('all')
     setProbeTags('')
     setProbeOptions({})
@@ -1590,6 +1670,7 @@ export default function MedeiaPage() {
   const filteredProbeFormats = probeFilter === 'all'
     ? probeFormats
     : probeFormats.filter((row) => (row.kind || 'file') === probeFilter)
+  const probeMultiSelect = probeAllowsMultiSelect(probe, probeFormats)
   const fileListMode = Boolean(probe?.plugin && probe.plugin !== 'ytdlp')
     || nativeProbeFormats.some((row) => Boolean(row.url || row.label))
   const probeKindOrder = ['borrow', 'video', 'muxed', 'audio', 'text', 'image', 'file', 'screenshot']
@@ -1936,6 +2017,11 @@ export default function MedeiaPage() {
             online={online}
             busy={busy}
             runProbeDownload={runProbeDownload}
+            multiSelect={probeMultiSelect}
+            probeSelectedIds={probeSelectedIds}
+            toggleProbeSelected={toggleProbeSelected}
+            setProbeSelectedIds={setProbeSelectedIds}
+            runProbeMultiDownload={runProbeMultiDownload}
             probeTagsAllowed={probeTagsAllowed}
             probeTags={probeTags}
             setProbeTags={setProbeTags}

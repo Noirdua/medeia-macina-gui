@@ -5,6 +5,7 @@ import {
   Box,
   Button,
   Card,
+  Checkbox,
   CardContent,
   Chip,
   MenuItem,
@@ -26,6 +27,7 @@ import { alpha, useTheme } from '@mui/material/styles'
 import { hasActiveTextSelection } from '../lib/api'
 import { formatBytes } from '../lib/api'
 import type { PluginInfo, Probe, ProbeField, UploadTargetField } from '../types'
+import { isDownloadableProbeRow, isSpecialProbeRow } from '../lib/probeSelection'
 
 type ProbeFormatRow = {
   id: string
@@ -74,6 +76,11 @@ type Props = {
   online: boolean
   busy: string
   runProbeDownload: () => void | Promise<void>
+  multiSelect: boolean
+  probeSelectedIds: string[]
+  toggleProbeSelected: (id: string) => void
+  setProbeSelectedIds: React.Dispatch<React.SetStateAction<string[]>>
+  runProbeMultiDownload: (scope: 'selected' | 'all') => void | Promise<void>
   probeTagsAllowed: boolean
   probeTags: string
   setProbeTags: React.Dispatch<React.SetStateAction<string>>
@@ -112,6 +119,11 @@ export default function ProbeResultCard({
   online,
   busy,
   runProbeDownload,
+  multiSelect,
+  probeSelectedIds,
+  toggleProbeSelected,
+  setProbeSelectedIds,
+  runProbeMultiDownload,
   probeTagsAllowed,
   probeTags,
   setProbeTags,
@@ -128,6 +140,15 @@ export default function ProbeResultCard({
     if (!size) return '—'
     return `${row.size_estimated ? '~' : ''}${formatBytes(size)}`
   }
+  const selectedIdSet = new Set(probeSelectedIds)
+  // Rows a multi-select download can include: currently visible (filtered) rows with their own file URL.
+  const visibleDownloadableRows = filteredProbeFormats.filter(isDownloadableProbeRow)
+  const visibleDownloadableIds = visibleDownloadableRows.map((row) => row.id)
+  const visibleSelectedCount = visibleDownloadableIds.filter((id) => selectedIdSet.has(id)).length
+  const allVisibleSelected = visibleDownloadableIds.length > 0 && visibleSelectedCount === visibleDownloadableIds.length
+  const selectedDownloadCount = probeFormats.filter((row) => selectedIdSet.has(row.id) && isDownloadableProbeRow(row)).length
+  const specialRowSelected = multiSelect && (probeFormat === '__borrow__' || probeFormat === '__screenshot__')
+  const showMultiActions = multiSelect && !specialRowSelected
   const missingRequiredTargetField = probeTargetFields.find(
     (field) => field.required && !String(probeTargetValues[field.key] || '').trim(),
   )
@@ -304,6 +325,7 @@ export default function ProbeResultCard({
                   </ToggleButton>
                 ))}
               </ToggleButtonGroup>
+              {multiSelect ? null : (
               <Stack direction="row" spacing={1}>
                 <Button
                   size="small"
@@ -322,12 +344,33 @@ export default function ProbeResultCard({
                   Best audio
                 </Button>
               </Stack>
+              )}
             </Stack>
             <TableContainer component={Paper} variant="outlined" sx={{ maxHeight: 360 }}>
               <Table size="small" stickyHeader>
                 <TableHead>
                   <TableRow>
-                    <TableCell padding="checkbox" />
+                    <TableCell padding="checkbox">
+                      {multiSelect ? (
+                        <Checkbox
+                          size="small"
+                          checked={allVisibleSelected}
+                          indeterminate={visibleSelectedCount > 0 && !allVisibleSelected}
+                          disabled={!visibleDownloadableIds.length}
+                          onChange={() => {
+                            if (allVisibleSelected) {
+                              const visible = new Set(visibleDownloadableIds)
+                              setProbeSelectedIds((prev) => prev.filter((id) => !visible.has(id)))
+                            } else {
+                              setProbeSelectedIds((prev) => Array.from(new Set([...prev, ...visibleDownloadableIds])))
+                            }
+                            if (specialRowSelected) setProbeFormat('')
+                          }}
+                          inputProps={{ 'aria-label': allVisibleSelected ? 'Clear selection' : 'Select all visible rows' }}
+                          title={allVisibleSelected ? 'Clear' : 'Select all'}
+                        />
+                      ) : null}
+                    </TableCell>
                     {fileListMode ? (
                       <>
                         <TableCell>File</TableCell>
@@ -351,13 +394,25 @@ export default function ProbeResultCard({
                 </TableHead>
                 <TableBody>
                   {filteredProbeFormats.map((row) => {
-                    const selected = probeFormat === row.id
+                    const special = isSpecialProbeRow(row)
+                    const checkboxRow = multiSelect && !special
+                    const selectable = !checkboxRow || isDownloadableProbeRow(row)
+                    const selected = checkboxRow ? selectedIdSet.has(row.id) : probeFormat === row.id
+                    const activateRow = () => {
+                      if (checkboxRow) {
+                        if (!selectable) return
+                        toggleProbeSelected(row.id)
+                        if (specialRowSelected) setProbeFormat('')
+                        return
+                      }
+                      setProbeFormat(row.id)
+                    }
                     return (
                       <TableRow
                         key={row.id}
                         hover
                         selected={selected}
-                        onClick={() => { if (hasActiveTextSelection()) return; setProbeFormat(row.id) }}
+                        onClick={() => { if (hasActiveTextSelection()) return; activateRow() }}
                         sx={{
                           cursor: 'pointer',
                           '&.Mui-selected': { bgcolor: selectedRowBg },
@@ -365,11 +420,21 @@ export default function ProbeResultCard({
                         }}
                       >
                         <TableCell padding="checkbox" onClick={(event) => event.stopPropagation()}>
-                          <Radio
-                            size="small"
-                            checked={selected}
-                            onChange={() => setProbeFormat(row.id)}
-                          />
+                          {checkboxRow ? (
+                            <Checkbox
+                              size="small"
+                              checked={selected}
+                              disabled={!selectable}
+                              onChange={() => activateRow()}
+                              inputProps={{ 'aria-label': `Select ${row.label || row.id}` }}
+                            />
+                          ) : (
+                            <Radio
+                              size="small"
+                              checked={selected}
+                              onChange={() => activateRow()}
+                            />
+                          )}
                         </TableCell>
                         {fileListMode ? (
                           <>
@@ -407,9 +472,11 @@ export default function ProbeResultCard({
               </Typography>
             ) : (
             <Paper variant="outlined" sx={{ mt: 2, p: 2 }}>
-              <Typography variant="subtitle2" sx={{ mb: 0.5 }}>Download selected format</Typography>
+              <Typography variant="subtitle2" sx={{ mb: 0.5 }}>{showMultiActions ? 'Download files' : 'Download selected format'}</Typography>
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
-                {selectedProbeFormat
+                {showMultiActions
+                  ? `${selectedDownloadCount} selected. Download selected fetches the checked rows; Download all fetches the ${visibleDownloadableRows.length} downloadable row${visibleDownloadableRows.length === 1 ? '' : 's'} currently shown${probeFilter !== 'all' ? ' by this filter' : ''}.`
+                  : selectedProbeFormat
                   ? selectedProbeFormat.id === '__borrow__'
                     ? 'Selected: Borrow & download via Archive.org — requires configured Archive.org credentials.'
                     : `Selected format ${selectedProbeFormat.label || selectedProbeFormat.id} — ${selectedProbeFormat.format || kindLabel(selectedProbeFormat.kind)} (${selectedProbeFormat.ext || 'file'}${selectedProbeFormat.resolution && selectedProbeFormat.resolution !== selectedProbeFormat.format ? `, ${selectedProbeFormat.resolution}` : ''}${selectedProbeFormat.size ? `, ${formatProbeSize(selectedProbeFormat)}` : ''})`
@@ -426,6 +493,40 @@ export default function ProbeResultCard({
                     {probeInstances.map((name) => <MenuItem key={name} value={name}>{name}</MenuItem>)}
                   </TextField>
                 ) : null}
+                {showMultiActions ? (
+                  <>
+                    <Button
+                      variant="contained"
+                      disabled={
+                        !online
+                        || busy === 'run'
+                        || probeTargetsLoading
+                        || selectedDownloadCount === 0
+                        || !probePlugin
+                        || (probeInstances.length > 0 && !probeInstance.trim())
+                        || Boolean(missingRequiredTargetField)
+                      }
+                      onClick={() => void runProbeMultiDownload('selected')}
+                    >
+                      {busy === 'run' ? 'Running…' : `Download selected (${selectedDownloadCount})`}
+                    </Button>
+                    <Button
+                      variant="outlined"
+                      disabled={
+                        !online
+                        || busy === 'run'
+                        || probeTargetsLoading
+                        || visibleDownloadableRows.length === 0
+                        || !probePlugin
+                        || (probeInstances.length > 0 && !probeInstance.trim())
+                        || Boolean(missingRequiredTargetField)
+                      }
+                      onClick={() => void runProbeMultiDownload('all')}
+                    >
+                      {busy === 'run' ? 'Running…' : `Download all (${visibleDownloadableRows.length})`}
+                    </Button>
+                  </>
+                ) : (
                 <Button
                   variant="contained"
                   disabled={
@@ -447,6 +548,7 @@ export default function ProbeResultCard({
                         ? 'Capture screenshot'
                         : 'Download'}
                 </Button>
+                )}
               </Stack>
               {probeTargetsLoading && !probeTargetFields.length ? (
                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.25 }}>
