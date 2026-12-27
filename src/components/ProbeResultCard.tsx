@@ -24,6 +24,7 @@ import {
 import { hasActiveTextSelection } from '../lib/api'
 import type { PluginInfo, Probe, ProbeField, UploadTargetField } from '../types'
 import { isDownloadableProbeRow } from '../lib/probeSelection'
+import { formatProbeSizeTotal, sumProbeRowSizes } from '../lib/probeSize'
 import ProbeFormatsTable, { formatProbeSize, type ProbeFormatRow } from './ProbeFormatsTable'
 
 
@@ -116,10 +117,15 @@ export default function ProbeResultCard({
 }: Props) {
   // Rows a multi-select download can include: currently visible (filtered) rows with their own file URL.
   const visibleDownloadableRows = useMemo(() => filteredProbeFormats.filter(isDownloadableProbeRow), [filteredProbeFormats])
-  const selectedDownloadCount = useMemo(
-    () => probeFormats.filter((row) => selectedIdSet.has(row.id) && isDownloadableProbeRow(row)).length,
+  // Selected rows are the checked downloadable rows (same set Download selected fetches).
+  const selectedDownloadRows = useMemo(
+    () => probeFormats.filter((row) => selectedIdSet.has(row.id) && isDownloadableProbeRow(row)),
     [probeFormats, selectedIdSet],
   )
+  const selectedDownloadCount = selectedDownloadRows.length
+  // Totals only change with the selection, probe rows, or filter, so typing in Tags does not recompute them.
+  const selectedSizeText = useMemo(() => formatProbeSizeTotal(sumProbeRowSizes(selectedDownloadRows)), [selectedDownloadRows])
+  const visibleSizeText = useMemo(() => formatProbeSizeTotal(sumProbeRowSizes(visibleDownloadableRows)), [visibleDownloadableRows])
   const specialRowSelected = multiSelect && (probeFormat === '__borrow__' || probeFormat === '__screenshot__')
   const showMultiActions = multiSelect && !specialRowSelected
   const missingRequiredTargetField = probeTargetFields.find(
@@ -345,7 +351,7 @@ export default function ProbeResultCard({
               <Typography variant="subtitle2" sx={{ mb: 0.5 }}>{showMultiActions ? 'Download files' : 'Download selected format'}</Typography>
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
                 {showMultiActions
-                  ? `${selectedDownloadCount} selected. Download selected fetches the checked rows; Download all fetches the ${visibleDownloadableRows.length} downloadable row${visibleDownloadableRows.length === 1 ? '' : 's'} currently shown${probeFilter !== 'all' ? ' by this filter' : ''}.`
+                  ? `${selectedDownloadCount} selected${selectedSizeText ? ` (${selectedSizeText})` : ''}. Download selected fetches the checked rows; Download all fetches the ${visibleDownloadableRows.length} downloadable row${visibleDownloadableRows.length === 1 ? '' : 's'} currently shown${probeFilter !== 'all' ? ' by this filter' : ''}${visibleSizeText ? ` (${visibleSizeText})` : ''}.`
                   : selectedProbeFormat
                   ? selectedProbeFormat.id === '__borrow__'
                     ? 'Selected: Borrow & download via Archive.org — requires configured Archive.org credentials.'
