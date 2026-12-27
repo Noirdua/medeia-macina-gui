@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert,
   Box,
@@ -29,6 +29,7 @@ import {
   probeDownloadUrlArgs,
   probeRowDownloadUrls,
 } from '../lib/probeSelection'
+import { selectedIdSetOf, toggleSelectedId } from '../lib/probeTableWindow'
 import ResultTablePanel from '../components/ResultTablePanel'
 import ResultsCardHeader from '../components/ResultsCardHeader'
 import MpvMediaLink, { type PlaybackMeta } from '../components/MpvMediaLink'
@@ -105,6 +106,18 @@ function writeClientPrefs(url: string, patch: ClientPrefs) {
 }
 
 const EMPTY_SELECTION = new Set<number>()
+
+const probeKindLabel = (kind?: string) => (
+  kind === 'audio' ? 'Audio only'
+    : kind === 'muxed' ? 'Video + audio'
+    : kind === 'video' ? 'Video'
+    : kind === 'text' ? 'Text / Book'
+    : kind === 'image' ? 'Image'
+    : kind === 'file' ? 'File'
+    : kind === 'borrow' ? 'Borrow'
+    : kind === 'screenshot' ? 'Screenshot'
+    : 'Format'
+)
 
 const FALLBACK_ACTIONS: ActionInfo[] = [
   { id: 'search', flag: '-search', label: 'Search', needs: ['query'] },
@@ -717,9 +730,9 @@ export default function MedeiaPage() {
     writeClientPrefs(apiUrl, { probePlugin: name, probeInstance: nextInstance })
   }
 
-  function toggleProbeSelected(id: string) {
-    setProbeSelectedIds((prev) => (prev.includes(id) ? prev.filter((value) => value !== id) : [...prev, id]))
-  }
+  const toggleProbeSelected = useCallback((id: string) => {
+    setProbeSelectedIds((prev) => toggleSelectedId(prev, id))
+  }, [])
 
   async function runProbeMultiDownload(scope: 'selected' | 'all') {
     if (!probe) return
@@ -1637,64 +1650,73 @@ export default function MedeiaPage() {
     }
   }
 
-  const probeRows = probe ? [
+  const probeRows = useMemo<string[][]>(() => (probe ? [
     ['Title', probe.title],
     ['Extractor', probe.extractor],
     ['Uploader', probe.uploader],
     ['Duration', formatDuration(Number(probe.duration) || 0)],
     ['Playlist', probe.playlist ? `${probe.entries} entries` : 'no'],
     ['URL', probe.url],
-  ] : []
+  ] : []), [probe])
   const probeInstances = instancesFor(probePlugin)
   const probeTagsAllowed = Boolean(plugins.find((item) => item.name === probePlugin)?.supports_tags)
-  const nativeProbeFormats = probe?.formats || []
-  const borrowProbeFormat = probe?.borrowable
-    ? {
-        id: '__borrow__',
-        label: 'Borrow & download via Archive.org',
-        format: 'Borrow',
-        ext: '',
-        size: 0,
-        vcodec: '',
-        acodec: '',
-        kind: 'borrow',
-        resolution: '',
-        source: 'Archive.org',
-        type_label: 'Borrow',
-        height: 0,
-        abr: 0,
-      }
-    : null
-  const probeFormats = borrowProbeFormat ? [borrowProbeFormat, ...nativeProbeFormats] : nativeProbeFormats
-  const selectedProbeFormat = probeFormats.find((row) => row.id === probeFormat) || null
-  const filteredProbeFormats = probeFilter === 'all'
-    ? probeFormats
-    : probeFormats.filter((row) => (row.kind || 'file') === probeFilter)
-  const probeMultiSelect = probeAllowsMultiSelect(probe, probeFormats)
-  const fileListMode = Boolean(probe?.plugin && probe.plugin !== 'ytdlp')
-    || nativeProbeFormats.some((row) => Boolean(row.url || row.label))
-  const probeKindOrder = ['borrow', 'video', 'muxed', 'audio', 'text', 'image', 'file', 'screenshot']
-  const probeKindOptions = Array.from(new Set(probeFormats.map((row) => row.kind || 'file'))).sort(
-    (a, b) => probeKindOrder.indexOf(a) - probeKindOrder.indexOf(b),
+  // Derived probe lists are memoized so typing in Tags / destination inputs keeps the same
+  // array identities and the memoized probe table can skip re-rendering.
+  const nativeProbeFormats = useMemo(() => probe?.formats || [], [probe])
+  const probeFormats = useMemo(() => {
+    if (!probe?.borrowable) return nativeProbeFormats
+    const borrowProbeFormat = {
+      id: '__borrow__',
+      label: 'Borrow & download via Archive.org',
+      format: 'Borrow',
+      ext: '',
+      size: 0,
+      vcodec: '',
+      acodec: '',
+      kind: 'borrow',
+      resolution: '',
+      source: 'Archive.org',
+      type_label: 'Borrow',
+      height: 0,
+      abr: 0,
+    }
+    return [borrowProbeFormat, ...nativeProbeFormats]
+  }, [probe, nativeProbeFormats])
+  const selectedProbeFormat = useMemo(
+    () => probeFormats.find((row) => row.id === probeFormat) || null,
+    [probeFormats, probeFormat],
   )
-  const extraProbeFields = (probe?.fields || []).filter(
+  const filteredProbeFormats = useMemo(
+    () => (probeFilter === 'all'
+      ? probeFormats
+      : probeFormats.filter((row) => (row.kind || 'file') === probeFilter)),
+    [probeFormats, probeFilter],
+  )
+  const probeMultiSelect = useMemo(() => probeAllowsMultiSelect(probe, probeFormats), [probe, probeFormats])
+  const probeSelectedIdSet = useMemo(() => selectedIdSetOf(probeSelectedIds), [probeSelectedIds])
+  const probeTableResetKey = `${probe?.url || ''}|${probeFilter}|${probeFormats.length}`
+  const fileListMode = useMemo(
+    () => Boolean(probe?.plugin && probe.plugin !== 'ytdlp')
+      || nativeProbeFormats.some((row) => Boolean(row.url || row.label)),
+    [probe, nativeProbeFormats],
+  )
+  const probeKindOptions = useMemo(() => {
+    const probeKindOrder = ['borrow', 'video', 'muxed', 'audio', 'text', 'image', 'file', 'screenshot']
+    return Array.from(new Set(probeFormats.map((row) => row.kind || 'file'))).sort(
+      (a, b) => probeKindOrder.indexOf(a) - probeKindOrder.indexOf(b),
+    )
+  }, [probeFormats])
+  const extraProbeFields = useMemo(() => (probe?.fields || []).filter(
     (field) => !probeRows.some(([label]) => label.toLowerCase() === field.label.toLowerCase()),
-  )
-  const videoFormats = probeFormats.filter((row) => row.kind === 'video' || row.kind === 'muxed')
-  const audioFormats = probeFormats.filter((row) => row.kind === 'audio')
-  const bestVideoFormat = [...videoFormats].sort((a, b) => ((b.height || 0) - (a.height || 0)) || ((b.size || 0) - (a.size || 0)))[0] || null
-  const bestAudioFormat = [...audioFormats].sort((a, b) => ((b.size || 0) - (a.size || 0)) || ((b.abr || 0) - (a.abr || 0)))[0] || null
-  const kindLabel = (kind?: string) => (
-    kind === 'audio' ? 'Audio only'
-      : kind === 'muxed' ? 'Video + audio'
-      : kind === 'video' ? 'Video'
-      : kind === 'text' ? 'Text / Book'
-      : kind === 'image' ? 'Image'
-      : kind === 'file' ? 'File'
-      : kind === 'borrow' ? 'Borrow'
-      : kind === 'screenshot' ? 'Screenshot'
-      : 'Format'
-  )
+  ), [probe, probeRows])
+  const bestVideoFormat = useMemo(() => {
+    const videoFormats = probeFormats.filter((row) => row.kind === 'video' || row.kind === 'muxed')
+    return [...videoFormats].sort((a, b) => ((b.height || 0) - (a.height || 0)) || ((b.size || 0) - (a.size || 0)))[0] || null
+  }, [probeFormats])
+  const bestAudioFormat = useMemo(() => {
+    const audioFormats = probeFormats.filter((row) => row.kind === 'audio')
+    return [...audioFormats].sort((a, b) => ((b.size || 0) - (a.size || 0)) || ((b.abr || 0) - (a.abr || 0)))[0] || null
+  }, [probeFormats])
   const urlIntent = detectUrlKind(action === 'search' ? query : url)
 
   const tagEditable = Boolean(table?.details?.capabilities?.tags)
@@ -2006,7 +2028,7 @@ export default function MedeiaPage() {
             bestAudioFormat={bestAudioFormat}
             setProbeFormat={setProbeFormat}
             probeFormat={probeFormat}
-            kindLabel={(kind) => kindLabel(kind || '')}
+            kindLabel={probeKindLabel}
             selectedProbeFormat={selectedProbeFormat}
             probePlugin={probePlugin}
             handleProbePluginChange={handleProbePluginChange}
@@ -2018,7 +2040,8 @@ export default function MedeiaPage() {
             busy={busy}
             runProbeDownload={runProbeDownload}
             multiSelect={probeMultiSelect}
-            probeSelectedIds={probeSelectedIds}
+            selectedIdSet={probeSelectedIdSet}
+            tableResetKey={probeTableResetKey}
             toggleProbeSelected={toggleProbeSelected}
             setProbeSelectedIds={setProbeSelectedIds}
             runProbeMultiDownload={runProbeMultiDownload}

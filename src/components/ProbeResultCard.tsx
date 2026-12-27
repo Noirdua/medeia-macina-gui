@@ -1,11 +1,10 @@
-import React from 'react'
+import React, { useMemo } from 'react'
 import {
   Alert,
   Autocomplete,
   Box,
   Button,
   Card,
-  Checkbox,
   CardContent,
   Chip,
   MenuItem,
@@ -15,7 +14,6 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
   TableRow,
   TextField,
@@ -23,29 +21,11 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material'
-import { alpha, useTheme } from '@mui/material/styles'
 import { hasActiveTextSelection } from '../lib/api'
-import { formatBytes } from '../lib/api'
 import type { PluginInfo, Probe, ProbeField, UploadTargetField } from '../types'
-import { isDownloadableProbeRow, isSpecialProbeRow } from '../lib/probeSelection'
+import { isDownloadableProbeRow } from '../lib/probeSelection'
+import ProbeFormatsTable, { formatProbeSize, type ProbeFormatRow } from './ProbeFormatsTable'
 
-type ProbeFormatRow = {
-  id: string
-  label?: string
-  format?: string
-  ext?: string
-  size?: number
-  size_estimated?: boolean
-  kind?: string
-  resolution?: string
-  source?: string
-  type_label?: string
-  vcodec?: string
-  acodec?: string
-  height?: number
-  abr?: number
-  [key: string]: any
-}
 
 type Props = {
   probe: Probe
@@ -77,7 +57,8 @@ type Props = {
   busy: string
   runProbeDownload: () => void | Promise<void>
   multiSelect: boolean
-  probeSelectedIds: string[]
+  selectedIdSet: ReadonlySet<string>
+  tableResetKey: string
   toggleProbeSelected: (id: string) => void
   setProbeSelectedIds: React.Dispatch<React.SetStateAction<string[]>>
   runProbeMultiDownload: (scope: 'selected' | 'all') => void | Promise<void>
@@ -120,7 +101,8 @@ export default function ProbeResultCard({
   busy,
   runProbeDownload,
   multiSelect,
-  probeSelectedIds,
+  selectedIdSet,
+  tableResetKey,
   toggleProbeSelected,
   setProbeSelectedIds,
   runProbeMultiDownload,
@@ -132,21 +114,12 @@ export default function ProbeResultCard({
   setProbeTargetValues,
   probeTargetsLoading,
 }: Props) {
-  const theme = useTheme()
-  const selectedRowBg = alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.30 : 0.16)
-  const selectedRowHoverBg = alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.42 : 0.24)
-  const formatProbeSize = (row: ProbeFormatRow) => {
-    const size = Number(row.size) || 0
-    if (!size) return '—'
-    return `${row.size_estimated ? '~' : ''}${formatBytes(size)}`
-  }
-  const selectedIdSet = new Set(probeSelectedIds)
   // Rows a multi-select download can include: currently visible (filtered) rows with their own file URL.
-  const visibleDownloadableRows = filteredProbeFormats.filter(isDownloadableProbeRow)
-  const visibleDownloadableIds = visibleDownloadableRows.map((row) => row.id)
-  const visibleSelectedCount = visibleDownloadableIds.filter((id) => selectedIdSet.has(id)).length
-  const allVisibleSelected = visibleDownloadableIds.length > 0 && visibleSelectedCount === visibleDownloadableIds.length
-  const selectedDownloadCount = probeFormats.filter((row) => selectedIdSet.has(row.id) && isDownloadableProbeRow(row)).length
+  const visibleDownloadableRows = useMemo(() => filteredProbeFormats.filter(isDownloadableProbeRow), [filteredProbeFormats])
+  const selectedDownloadCount = useMemo(
+    () => probeFormats.filter((row) => selectedIdSet.has(row.id) && isDownloadableProbeRow(row)).length,
+    [probeFormats, selectedIdSet],
+  )
   const specialRowSelected = multiSelect && (probeFormat === '__borrow__' || probeFormat === '__screenshot__')
   const showMultiActions = multiSelect && !specialRowSelected
   const missingRequiredTargetField = probeTargetFields.find(
@@ -346,121 +319,18 @@ export default function ProbeResultCard({
               </Stack>
               )}
             </Stack>
-            <TableContainer component={Paper} variant="outlined" sx={{ maxHeight: 360 }}>
-              <Table size="small" stickyHeader>
-                <TableHead>
-                  <TableRow>
-                    <TableCell padding="checkbox">
-                      {multiSelect ? (
-                        <Checkbox
-                          size="small"
-                          checked={allVisibleSelected}
-                          indeterminate={visibleSelectedCount > 0 && !allVisibleSelected}
-                          disabled={!visibleDownloadableIds.length}
-                          onChange={() => {
-                            if (allVisibleSelected) {
-                              const visible = new Set(visibleDownloadableIds)
-                              setProbeSelectedIds((prev) => prev.filter((id) => !visible.has(id)))
-                            } else {
-                              setProbeSelectedIds((prev) => Array.from(new Set([...prev, ...visibleDownloadableIds])))
-                            }
-                            if (specialRowSelected) setProbeFormat('')
-                          }}
-                          inputProps={{ 'aria-label': allVisibleSelected ? 'Clear selection' : 'Select all visible rows' }}
-                          title={allVisibleSelected ? 'Clear' : 'Select all'}
-                        />
-                      ) : null}
-                    </TableCell>
-                    {fileListMode ? (
-                      <>
-                        <TableCell>File</TableCell>
-                        <TableCell>Format</TableCell>
-                        <TableCell>Ext</TableCell>
-                        <TableCell>Size</TableCell>
-                        <TableCell>Source</TableCell>
-                      </>
-                    ) : (
-                      <>
-                        <TableCell>Format</TableCell>
-                        <TableCell>Type</TableCell>
-                        <TableCell>Ext</TableCell>
-                        <TableCell>Resolution</TableCell>
-                        <TableCell>Size</TableCell>
-                        <TableCell>Video</TableCell>
-                        <TableCell>Audio</TableCell>
-                      </>
-                    )}
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {filteredProbeFormats.map((row) => {
-                    const special = isSpecialProbeRow(row)
-                    const checkboxRow = multiSelect && !special
-                    const selectable = !checkboxRow || isDownloadableProbeRow(row)
-                    const selected = checkboxRow ? selectedIdSet.has(row.id) : probeFormat === row.id
-                    const activateRow = () => {
-                      if (checkboxRow) {
-                        if (!selectable) return
-                        toggleProbeSelected(row.id)
-                        if (specialRowSelected) setProbeFormat('')
-                        return
-                      }
-                      setProbeFormat(row.id)
-                    }
-                    return (
-                      <TableRow
-                        key={row.id}
-                        hover
-                        selected={selected}
-                        onClick={() => { if (hasActiveTextSelection()) return; activateRow() }}
-                        sx={{
-                          cursor: 'pointer',
-                          '&.Mui-selected': { bgcolor: selectedRowBg },
-                          '&.Mui-selected:hover': { bgcolor: selectedRowHoverBg },
-                        }}
-                      >
-                        <TableCell padding="checkbox" onClick={(event) => event.stopPropagation()}>
-                          {checkboxRow ? (
-                            <Checkbox
-                              size="small"
-                              checked={selected}
-                              disabled={!selectable}
-                              onChange={() => activateRow()}
-                              inputProps={{ 'aria-label': `Select ${row.label || row.id}` }}
-                            />
-                          ) : (
-                            <Radio
-                              size="small"
-                              checked={selected}
-                              onChange={() => activateRow()}
-                            />
-                          )}
-                        </TableCell>
-                        {fileListMode ? (
-                          <>
-                            <TableCell sx={{ wordBreak: 'break-all' }}>{row.label || row.id}</TableCell>
-                            <TableCell>{row.format || row.type_label || kindLabel(row.kind)}</TableCell>
-                            <TableCell>{row.ext || '—'}</TableCell>
-                            <TableCell>{row.id === '__borrow__' ? '—' : formatProbeSize(row)}</TableCell>
-                            <TableCell>{row.source}</TableCell>
-                          </>
-                        ) : (
-                          <>
-                            <TableCell>{row.label || row.id}</TableCell>
-                            <TableCell>{kindLabel(row.kind)}</TableCell>
-                            <TableCell>{row.ext}</TableCell>
-                            <TableCell>{row.resolution}</TableCell>
-                            <TableCell>{formatProbeSize(row)}</TableCell>
-                            <TableCell>{row.vcodec}</TableCell>
-                            <TableCell>{row.acodec}</TableCell>
-                          </>
-                        )}
-                      </TableRow>
-                    )
-                  })}
-                </TableBody>
-              </Table>
-            </TableContainer>
+            <ProbeFormatsTable
+          rows={filteredProbeFormats}
+          multiSelect={multiSelect}
+          selectedIdSet={selectedIdSet}
+          probeFormat={probeFormat}
+          fileListMode={fileListMode}
+          kindLabel={kindLabel}
+          toggleProbeSelected={toggleProbeSelected}
+          setProbeSelectedIds={setProbeSelectedIds}
+          setProbeFormat={setProbeFormat}
+          resetKey={tableResetKey}
+        />
             {!filteredProbeFormats.length ? (
               <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
                 No formats match this filter.
