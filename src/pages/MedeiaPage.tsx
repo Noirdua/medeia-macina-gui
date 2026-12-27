@@ -2297,7 +2297,7 @@ export default function MedeiaPage() {
           </>
         )}
 
-        {job ? <JobProgressPanel key={job.job_id} job={job} /> : null}
+        {job ? <JobProgressPanel key={job.job_id} job={job} showCommand={false} /> : null}
       </Container>
 
       <SettingsDialog

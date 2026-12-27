@@ -33,20 +33,39 @@ function formatBytes(value: number): string {
   return `${size.toFixed(unit ? 1 : 0)} ${units[unit]}`
 }
 
-export default function JobProgressPanel({ job, onLoadResults, onLoadFiles }: { job: JobSnapshot; onLoadResults?: (job: JobSnapshot) => void; onLoadFiles?: (job: JobSnapshot) => void }) {
+type JobProgressPanelProps = {
+  job: JobSnapshot
+  onLoadResults?: (job: JobSnapshot) => void
+  onLoadFiles?: (job: JobSnapshot) => void
+  /** Show the raw command string. Hidden on the main Medeia page, shown in the Jobs dialog. */
+  showCommand?: boolean
+}
+
+export default function JobProgressPanel({ job, onLoadResults, onLoadFiles, showCommand = true }: JobProgressPanelProps) {
   const failed = job.status === 'failed'
   const complete = job.status === 'completed'
   const resultRows = job.result?.rows?.length || 0
   const logs = String(job.logs || '').trim()
+  const heading = `${job.number ? `Job #${job.number} · ` : ''}${complete ? 'Pipeline complete' : failed ? 'Pipeline failed' : `Pipeline: ${job.status_text || job.status}`}`
   return (
     <Card sx={{ mb: 2 }}>
       <CardContent>
         <Stack direction="row" spacing={1} sx={{ alignItems: 'baseline', justifyContent: 'space-between' }}>
-          <Typography variant="subtitle2">
-            {job.number ? `Job #${job.number} · ` : ''}
-            {complete ? 'Pipeline complete' : failed ? 'Pipeline failed' : `Pipeline: ${job.status_text || job.status}`}
+          <Typography
+            variant="subtitle2"
+            title={heading}
+            sx={{
+              minWidth: 0,
+              overflow: 'hidden',
+              display: '-webkit-box',
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: 'vertical',
+              overflowWrap: 'anywhere',
+            }}
+          >
+            {heading}
           </Typography>
-          <Typography variant="caption" color="text.secondary">{job.percent}%</Typography>
+          <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0 }}>{job.percent}%</Typography>
         </Stack>
         <LinearProgress
           variant="determinate"
@@ -54,10 +73,21 @@ export default function JobProgressPanel({ job, onLoadResults, onLoadFiles }: { 
           color={failed ? 'error' : complete ? 'success' : 'primary'}
           sx={{ my: 1.25, height: 6, borderRadius: 3 }}
         />
-        {job.command ? (
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: job.stages.length ? 1.5 : 0, fontFamily: 'monospace', wordBreak: 'break-all' }}>
-            {job.command}
-          </Typography>
+        {showCommand && job.command ? (
+          <Box
+            sx={{
+              mb: job.stages.length ? 1.5 : 0,
+              maxHeight: 180,
+              overflow: 'auto',
+              p: 1,
+              borderRadius: 1,
+              bgcolor: 'rgba(0,0,0,0.2)',
+            }}
+          >
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontFamily: 'monospace', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+              {job.command}
+            </Typography>
+          </Box>
         ) : null}
         {job.stages.map((stage) => (
           <Box key={stage.index} sx={{ mb: 1 }}>
@@ -68,7 +98,7 @@ export default function JobProgressPanel({ job, onLoadResults, onLoadFiles }: { 
                 color={stage.state === 'done' ? 'success' : stage.state === 'failed' ? 'error' : stage.state === 'running' ? 'primary' : 'default'}
                 variant={stage.state === 'running' ? 'filled' : 'outlined'}
               />
-              <Typography variant="caption" color="text.secondary">
+              <Typography variant="caption" color="text.secondary" title={stage.status || undefined} sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
                 {stage.status || stage.state}
                 {stage.state === 'running' && !stage.status ? ` ${stage.percent}%` : ''}
               </Typography>
