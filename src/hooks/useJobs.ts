@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { authHeaders, resultTable } from '../lib/api'
+import { authHeaders } from '../lib/api'
+import { jobListEqual, jobSnapshotEqual } from '../lib/jobEquality'
 import type { JobSnapshot, ResultPayload } from '../types'
 
 type Options = {
@@ -46,7 +47,8 @@ export default function useJobs({ online, apiUrl, token, onCompletedResult, onFa
         headers: authHeaders(token),
       })
       if (response.ok) {
-        setJobDetail(await response.json() as JobSnapshot)
+        const nextDetail = await response.json() as JobSnapshot
+        setJobDetail((prev) => (jobSnapshotEqual(prev, nextDetail) ? prev : nextDetail))
       }
     } catch {
       // keep previous detail; polling will retry
@@ -78,7 +80,7 @@ export default function useJobs({ online, apiUrl, token, onCompletedResult, onFa
       throw new Error(data.error || `Could not clear job history (${response.status})`)
     }
     const remaining: JobSnapshot[] = Array.isArray(data.jobs) ? data.jobs : []
-    setJobs(remaining)
+    setJobs((prev) => (jobListEqual(prev, remaining) ? prev : remaining))
     const selected = selectedJobIdRef.current
     if (selected && !remaining.some((item) => item.job_id === selected)) {
       selectedJobIdRef.current = ''
@@ -125,12 +127,21 @@ export default function useJobs({ online, apiUrl, token, onCompletedResult, onFa
         hasActive = list.some((item) => item.status !== 'completed' && item.status !== 'failed')
         setJobs((prev) => {
           const previous = new Map(prev.map((item) => [item.job_id, item]))
-          return list.map((item) => ({ ...(previous.get(item.job_id) || {}), ...item }))
+          const merged = list.map((item) => {
+            const old = previous.get(item.job_id)
+            if (!old) return item
+            const candidate = { ...old, ...item }
+            return jobSnapshotEqual(old, candidate) ? old : candidate
+          })
+          return jobListEqual(prev, merged) ? prev : merged
         })
         const latestId = latestJobIdRef.current
         const latest = list.find((item) => item.job_id === latestId)
         if (latest && latest.status !== 'completed' && latest.status !== 'failed') {
-          setJob((prev) => (prev && prev.job_id === latestId ? { ...prev, ...latest } : latest))
+          setJob((prev) => {
+            const candidate = prev && prev.job_id === latestId ? { ...prev, ...latest } : latest
+            return jobSnapshotEqual(prev, candidate) ? prev : candidate
+          })
         }
         if (latest && (latest.status === 'completed' || latest.status === 'failed')) {
           const key = `${latestId}:${latest.status}:${latest.updated || ''}`
@@ -139,8 +150,10 @@ export default function useJobs({ online, apiUrl, token, onCompletedResult, onFa
             const detailResponse = await fetch(`${base}/job/${latestId}`, { headers: authHeaders(token) })
             if (detailResponse.ok && !cancelled) {
               const detail = await detailResponse.json().catch(() => ({})) as JobSnapshot
-              setJob(detail)
-              if (selectedJobIdRef.current === latestId || !selectedJobIdRef.current) setJobDetail(detail)
+              setJob((prev) => (jobSnapshotEqual(prev, detail) ? prev : detail))
+              if (selectedJobIdRef.current === latestId || !selectedJobIdRef.current) {
+                setJobDetail((prev) => (jobSnapshotEqual(prev, detail) ? prev : detail))
+              }
               if (detail.status === 'completed' && detail.result) {
                 completedRef.current(detail.result)
               }
@@ -155,7 +168,8 @@ export default function useJobs({ online, apiUrl, token, onCompletedResult, onFa
         if (jobsOpenRef.current && selectedId) {
           const detailResponse = await fetch(`${base}/job/${selectedId}`, { headers: authHeaders(token) })
           if (detailResponse.ok && !cancelled) {
-            setJobDetail(await detailResponse.json().catch(() => ({})) as JobSnapshot)
+            const detail = await detailResponse.json().catch(() => ({})) as JobSnapshot
+            setJobDetail((prev) => (jobSnapshotEqual(prev, detail) ? prev : detail))
           }
         }
       } catch {

@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import {
   Autocomplete,
   Box,
@@ -34,7 +35,9 @@ type Props = {
   formatHint?: string
 }
 
-export default function DestinationPanel({
+const MAX_SELECTION_CHIPS = 24
+
+function DestinationPanel({
   anyNeedsDestination,
   selectedIndices,
   toggleRow,
@@ -68,15 +71,37 @@ export default function DestinationPanel({
                 ? `Download ${selectedIndices.length} selected row${selectedIndices.length === 1 ? '' : 's'} to`
                 : `Copy / add ${selectedIndices.length} selected row${selectedIndices.length === 1 ? '' : 's'} to instance`}
             </Typography>
-            {selectedIndices.map((rowIndex) => (
+            {selectedIndices.slice(0, MAX_SELECTION_CHIPS).map((rowIndex) => (
+
               <Chip
+
                 key={rowIndex}
+
                 size="small"
+
                 color="primary"
+
                 label={`@${rowIndex}`}
+
                 onDelete={() => toggleRow(rowIndex)}
+
               />
+
             ))}
+
+            {selectedIndices.length > MAX_SELECTION_CHIPS ? (
+
+              <Chip
+
+                size="small"
+
+                variant="outlined"
+
+                label={`+${selectedIndices.length - MAX_SELECTION_CHIPS} more`}
+
+              />
+
+            ) : null}
           </Stack>
           <Button size="small" onClick={clearSelection}>Clear selection</Button>
         </Stack>
@@ -179,3 +204,5 @@ export default function DestinationPanel({
       </Paper>
   )
 }
+
+export default memo(DestinationPanel)

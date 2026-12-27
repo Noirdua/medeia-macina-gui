@@ -1,3 +1,4 @@
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Box,
   Button,
@@ -18,7 +19,14 @@ import {
   Typography,
 } from '@mui/material'
 import { PlayArrow as PlayArrowIcon } from '@mui/icons-material'
+import { computeRowWindow } from '../lib/probeTableWindow'
 import type { PluginInfo, UrlStageEntry, UrlStageResult } from '../types'
+
+const MULTI_WINDOW_THRESHOLD = 60
+const MULTI_VIEWPORT_HEIGHT = 320
+const MULTI_HEADER_HEIGHT = 38
+const MULTI_ROW_HEIGHT = 64
+const MULTI_OVERSCAN = 8
 
 type Props = {
   multiUrlValues: string[]
@@ -63,7 +71,7 @@ type Props = {
   setCommand: React.Dispatch<React.SetStateAction<string>>
 }
 
-export default function MultiUrlCard({
+function MultiUrlCard({
   multiUrlValues,
   multiUrls,
   setMultiUrls,
@@ -105,6 +113,35 @@ export default function MultiUrlCard({
   busy,
   setCommand,
 }: Props) {
+  const stageScrollRef = useRef<HTMLDivElement | null>(null)
+  const [stageScrollTop, setStageScrollTop] = useState(0)
+  const shouldWindowStage = multiStagedEntries.length > MULTI_WINDOW_THRESHOLD
+
+  useEffect(() => {
+    setStageScrollTop(0)
+    if (stageScrollRef.current) stageScrollRef.current.scrollTop = 0
+  }, [multiStagedEntries])
+
+  const handleStageScroll = useCallback((event: React.UIEvent<HTMLDivElement>) => {
+    if (!shouldWindowStage) return
+    setStageScrollTop(event.currentTarget.scrollTop)
+  }, [shouldWindowStage])
+
+  const stageWin = useMemo(() => (
+    shouldWindowStage
+      ? computeRowWindow({
+        scrollTop: stageScrollTop,
+        viewportHeight: MULTI_VIEWPORT_HEIGHT,
+        rowHeight: MULTI_ROW_HEIGHT,
+        rowCount: multiStagedEntries.length,
+        overscan: MULTI_OVERSCAN,
+        headerHeight: MULTI_HEADER_HEIGHT,
+      })
+      : { start: 0, end: multiStagedEntries.length, padTop: 0, padBottom: 0 }
+  ), [shouldWindowStage, stageScrollTop, multiStagedEntries.length])
+
+  const renderedStagedEntries = multiStagedEntries.slice(stageWin.start, stageWin.end)
+
   return (
     <Card sx={{ mb: 2 }}>
       <CardContent sx={{ p: { xs: 2, md: 2.5 } }}>
@@ -167,7 +204,7 @@ export default function MultiUrlCard({
                 Clear staging
               </Button>
             </Stack>
-            <Paper variant="outlined" sx={{ maxHeight: 320, overflow: 'auto' }}>
+            <Paper ref={stageScrollRef} onScroll={handleStageScroll} variant="outlined" sx={{ maxHeight: 320, overflow: 'auto' }}>
               <Table size="small" stickyHeader>
                 <TableHead>
                   <TableRow>
@@ -190,7 +227,12 @@ export default function MultiUrlCard({
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {multiStagedEntries.map((entry) => {
+                  {stageWin.padTop > 0 ? (
+                    <TableRow aria-hidden="true" sx={{ height: stageWin.padTop }}>
+                      <TableCell colSpan={5} sx={{ p: 0, border: 0 }} />
+                    </TableRow>
+                  ) : null}
+                  {renderedStagedEntries.map((entry) => {
                     const index = Number(entry.index)
                     const matches = entry.matches || []
                     return (
@@ -262,6 +304,11 @@ export default function MultiUrlCard({
                       </TableRow>
                     )
                   })}
+                  {stageWin.padBottom > 0 ? (
+                    <TableRow aria-hidden="true" sx={{ height: stageWin.padBottom }}>
+                      <TableCell colSpan={5} sx={{ p: 0, border: 0 }} />
+                    </TableRow>
+                  ) : null}
                 </TableBody>
               </Table>
             </Paper>
@@ -406,3 +453,5 @@ export default function MultiUrlCard({
     </Card>
   )
 }
+
+export default memo(MultiUrlCard)

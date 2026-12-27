@@ -222,7 +222,7 @@ export default function MedeiaPage() {
   const table = tablesByMode[action] ?? null
   const selectedRows = selectedRowsByMode[action] ?? EMPTY_SELECTION
 
-  function setSelectedRows(update: Set<number> | ((prev: Set<number>) => Set<number>)) {
+  const setSelectedRows = useCallback((update: Set<number> | ((prev: Set<number>) => Set<number>)) => {
     const mode = tableModeRef.current || 'search'
     setSelectedRowsByMode((prev) => {
       const current = prev[mode] ?? EMPTY_SELECTION
@@ -230,14 +230,14 @@ export default function MedeiaPage() {
       if (next === current) return prev
       return { ...prev, [mode]: next }
     })
-  }
+  }, [])
   const error = errorsByScope[messageScopeRef.current] ?? ''
   const submissionNotice = noticesByScope[messageScopeRef.current] ?? ''
 
-  function setTable(
+  const setTable = useCallback((
     update: ResultTable | null | ((prev: ResultTable | null) => ResultTable | null),
     owner?: string,
-  ) {
+  ) => {
     const mode = owner || tableModeRef.current || 'search'
     setTablesByMode((prev) => {
       const current = prev[mode] ?? null
@@ -245,28 +245,28 @@ export default function MedeiaPage() {
       if (next === current) return prev
       return { ...prev, [mode]: next }
     })
-  }
+  }, [])
 
-  function setScopedMessage(
+  const setScopedMessage = useCallback((
     setter: typeof setErrorsByScope,
     value: string | ((prev: string) => string),
     owner?: string,
-  ) {
+  ) => {
     const scope = owner || messageScopeRef.current
     setter((prev) => {
       const current = prev[scope] ?? ''
       const next = typeof value === 'function' ? value(current) : value
       return current === next ? prev : { ...prev, [scope]: next }
     })
-  }
+  }, [])
 
-  function setError(value: string | ((prev: string) => string), owner?: string) {
+  const setError = useCallback((value: string | ((prev: string) => string), owner?: string) => {
     setScopedMessage(setErrorsByScope, value, owner)
-  }
+  }, [setScopedMessage])
 
-  function setSubmissionNotice(value: string | ((prev: string) => string), owner?: string) {
+  const setSubmissionNotice = useCallback((value: string | ((prev: string) => string), owner?: string) => {
     setScopedMessage(setNoticesByScope, value, owner)
-  }
+  }, [setScopedMessage])
   const [historyAvailability, setHistoryAvailability] = useState({ previous: false, next: false })
 
   const {
@@ -1322,9 +1322,9 @@ export default function MedeiaPage() {
   }
 
 
-  const selectedIndices = Array.from(selectedRows).sort((a, b) => a - b)
-  const selectedActions = selectedIndices.map((rowIndex) => table?.actions[rowIndex - 1])
-  const anyNeedsDestination = selectedActions.some((item) => Boolean(item?.needs_destination))
+  const selectedIndices = useMemo(() => Array.from(selectedRows).sort((a, b) => a - b), [selectedRows])
+  const selectedActions = useMemo(() => selectedIndices.map((rowIndex) => table?.actions[rowIndex - 1]), [selectedIndices, table])
+  const anyNeedsDestination = useMemo(() => selectedActions.some((item) => Boolean(item?.needs_destination)), [selectedActions])
   const pipeTagsAllowed = Boolean(plugins.find((item) => item.name === pipePlugin)?.supports_tags)
 
   async function runPipe() {
@@ -1543,7 +1543,7 @@ export default function MedeiaPage() {
     }
   }, [job, pendingScrapeJobId])
 
-  async function navigateHistory(direction: 'previous' | 'next') {
+  const navigateHistory = useCallback(async (direction: 'previous' | 'next') => {
     setBusy('history')
     setError('')
     try {
@@ -1562,7 +1562,7 @@ export default function MedeiaPage() {
     } finally {
       setBusy('')
     }
-  }
+  }, [apiUrl, token, setError, setTable])
 
   const selectRow = useCallback(async (index: number) => {
     setBusy('run')
@@ -1758,13 +1758,13 @@ export default function MedeiaPage() {
   ) ? detailPathValue : ''
   const hasDetails = Boolean(table?.details?.fields?.length || table?.details?.namespace_tags?.length || table?.details?.freeform_tags?.length)
   const hasTable = Boolean(table?.columns?.length && !table?.details?.fields?.length)
-  const storePlugins = plugins.filter((item) => (
+  const storePlugins = useMemo(() => plugins.filter((item) => (
     isConfiguredPlugin(item)
     && (item.supports_upload ?? (item.cmdlets || []).includes('add-file'))
     && (item.name === defaultStore
       || item.name === 'local'
       || (item.cmdlets || []).includes('add-file'))
-  ))
+  )), [plugins, defaultStore])
   const detailSourcePlugin = String(
     table?.details?.target?.plugin
     || detailFieldValues['plugin']
@@ -1823,9 +1823,35 @@ export default function MedeiaPage() {
   const showDestinationPanel = rowSelectable && selectedIndices.length > 0 && allowedStorePlugins.length > 0
   const showBulkActionPanel = bulkActionsEditable && selectedIndices.length > 0
   const bulkModeCount = Number(bulkTagEditable) + Number(bulkUrlEditable) + Number(bulkTagEditable)
-  const allRowsSelected = Boolean(table?.rows?.length && table.rows.every((_, index) => selectedRows.has(index + 1)))
+  const allRowsSelected = useMemo(
+    () => Boolean(table?.rows?.length && table.rows.every((_, index) => selectedRows.has(index + 1))),
+    [table, selectedRows],
+  )
   const someRowsSelected = selectedIndices.length > 0
-  const activeJobCount = jobs.filter((item) => item.status === 'queued' || item.status === 'running').length
+  const activeJobCount = useMemo(
+    () => jobs.filter((item) => item.status === 'queued' || item.status === 'running').length,
+    [jobs],
+  )
+  const handleSelectJob = useCallback((jobId: string) => { void loadJobDetail(jobId) }, [loadJobDetail])
+  const handleLoadJobFiles = useCallback(async (selected: JobSnapshot) => {
+    try {
+      const data = await postApi(apiUrl, '/jobs/load', { job_id: selected.job_id }, token)
+      if (data.columns?.length) {
+        setTable(resultTable(data))
+        closeJobs()
+      } else {
+        setError('No downloadable files are available for that job.')
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }, [apiUrl, token, setTable, closeJobs, setError])
+  const handleLoadJobResults = useCallback((selected: JobSnapshot) => {
+    if (selected.result?.columns?.length) {
+      setTable(resultTable(selected.result))
+      closeJobs()
+    }
+  }, [setTable, closeJobs])
   function handleNavChange(value: string) {
     if (value === 'advanced') {
       setPage('advanced')
@@ -2369,29 +2395,12 @@ export default function MedeiaPage() {
         onClose={closeJobs}
         jobs={jobs}
         selectedJobId={selectedJobId}
-        onSelectJob={(jobId) => void loadJobDetail(jobId)}
+        onSelectJob={handleSelectJob}
         jobDetail={jobDetail}
         onClearHistory={clearHistory}
         clearingHistory={clearingJobsHistory}
-        onLoadFiles={async (selected) => {
-          try {
-            const data = await postApi(apiUrl, '/jobs/load', { job_id: selected.job_id }, token)
-            if (data.columns?.length) {
-              setTable(resultTable(data))
-              closeJobs()
-            } else {
-              setError('No downloadable files are available for that job.')
-            }
-          } catch (err) {
-            setError(err instanceof Error ? err.message : String(err))
-          }
-        }}
-        onLoadResults={(selected) => {
-          if (selected.result?.columns?.length) {
-            setTable(resultTable(selected.result))
-            closeJobs()
-          }
-        }}
+        onLoadFiles={handleLoadJobFiles}
+        onLoadResults={handleLoadJobResults}
       />
     </Box>
   )

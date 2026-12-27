@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { memo } from 'react'
 import {
   Alert,
   Box,
@@ -37,7 +37,7 @@ function statusColor(status: string): 'default' | 'primary' | 'success' | 'error
   return 'default'
 }
 
-export default function JobsDialog({
+function JobsDialog({
   open,
   onClose,
   jobs,
@@ -143,3 +143,5 @@ export default function JobsDialog({
     </Dialog>
   )
 }
+
+export default memo(JobsDialog)

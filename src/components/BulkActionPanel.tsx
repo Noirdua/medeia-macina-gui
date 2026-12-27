@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import {
   Button,
   Chip,
@@ -47,7 +48,9 @@ type Props = {
   onScrapeSelected?: () => void | Promise<void>
 }
 
-export default function BulkActionPanel({
+const MAX_SELECTION_CHIPS = 24
+
+function BulkActionPanel({
   selectedIndices,
   toggleRow,
   clearSelection,
@@ -88,15 +91,37 @@ export default function BulkActionPanel({
           <Typography variant="subtitle2">
             Bulk actions for {selectedIndices.length} selected row{selectedIndices.length === 1 ? '' : 's'}
           </Typography>
-          {selectedIndices.map((rowIndex) => (
+          {selectedIndices.slice(0, MAX_SELECTION_CHIPS).map((rowIndex) => (
+
             <Chip
+
               key={rowIndex}
+
               size="small"
+
               color="primary"
+
               label={`@${rowIndex}`}
+
               onDelete={() => toggleRow(rowIndex)}
+
             />
+
           ))}
+
+          {selectedIndices.length > MAX_SELECTION_CHIPS ? (
+
+            <Chip
+
+              size="small"
+
+              variant="outlined"
+
+              label={`+${selectedIndices.length - MAX_SELECTION_CHIPS} more`}
+
+            />
+
+          ) : null}
         </Stack>
         <Stack direction="row" spacing={0.75}>
           {bulkTagEditable && onScrapeSelected ? (
@@ -246,3 +271,5 @@ export default function BulkActionPanel({
     </Paper>
   )
 }
+
+export default memo(BulkActionPanel)

@@ -1,3 +1,4 @@
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Box,
   Button,
@@ -16,6 +17,13 @@ import {
   Typography,
 } from '@mui/material'
 import { formatBytes } from '../lib/api'
+import { computeRowWindow } from '../lib/probeTableWindow'
+
+const UPLOAD_WINDOW_THRESHOLD = 60
+const UPLOAD_VIEWPORT_HEIGHT = 380
+const UPLOAD_HEADER_HEIGHT = 38
+const UPLOAD_ROW_HEIGHT = 52
+const UPLOAD_OVERSCAN = 8
 import type { UploadStageFile, UploadStageResult } from '../types'
 
 type Props = {
@@ -41,7 +49,7 @@ type Props = {
   onClear: () => void
 }
 
-export default function UploadStagingCard({
+function UploadStagingCard({
   uploadStage,
   stagedFiles,
   stagedSelectable,
@@ -63,6 +71,35 @@ export default function UploadStagingCard({
   toggleStaged,
   onClear,
 }: Props) {
+  const scrollRef = useRef<HTMLDivElement | null>(null)
+  const [scrollTop, setScrollTop] = useState(0)
+  const shouldWindow = stagedFiles.length > UPLOAD_WINDOW_THRESHOLD
+
+  useEffect(() => {
+    setScrollTop(0)
+    if (scrollRef.current) scrollRef.current.scrollTop = 0
+  }, [stagedFiles])
+
+  const handleScroll = useCallback((event: React.UIEvent<HTMLDivElement>) => {
+    if (!shouldWindow) return
+    setScrollTop(event.currentTarget.scrollTop)
+  }, [shouldWindow])
+
+  const win = useMemo(() => (
+    shouldWindow
+      ? computeRowWindow({
+        scrollTop,
+        viewportHeight: UPLOAD_VIEWPORT_HEIGHT,
+        rowHeight: UPLOAD_ROW_HEIGHT,
+        rowCount: stagedFiles.length,
+        overscan: UPLOAD_OVERSCAN,
+        headerHeight: UPLOAD_HEADER_HEIGHT,
+      })
+      : { start: 0, end: stagedFiles.length, padTop: 0, padBottom: 0 }
+  ), [shouldWindow, scrollTop, stagedFiles.length])
+
+  const renderedFiles = stagedFiles.slice(win.start, win.end)
+
   return (
     <Card sx={{ mb: 2 }}>
       <CardContent sx={{ p: { xs: 2, md: 2.5 } }}>
@@ -93,7 +130,7 @@ export default function UploadStagingCard({
               : 'No duplicate hashes found in the destination or selection.')
             : 'Duplicate check is unavailable for this destination.'}
         </Typography>
-        <Paper variant="outlined" sx={{ maxHeight: 380, overflow: 'auto' }}>
+        <Paper ref={scrollRef} onScroll={handleScroll} variant="outlined" sx={{ maxHeight: 380, overflow: 'auto' }}>
           <Table size="small" stickyHeader>
             <TableHead>
               <TableRow>
@@ -117,7 +154,12 @@ export default function UploadStagingCard({
               </TableRow>
             </TableHead>
             <TableBody>
-              {stagedFiles.map((item) => {
+              {win.padTop > 0 ? (
+                <TableRow aria-hidden="true" sx={{ height: win.padTop }}>
+                  <TableCell colSpan={6} sx={{ p: 0, border: 0 }} />
+                </TableRow>
+              ) : null}
+              {renderedFiles.map((item) => {
                 const index = Number(item.index)
                 const selectable = item.supported !== false
                 return (
@@ -150,6 +192,11 @@ export default function UploadStagingCard({
                   </TableRow>
                 )
               })}
+              {win.padBottom > 0 ? (
+                <TableRow aria-hidden="true" sx={{ height: win.padBottom }}>
+                  <TableCell colSpan={6} sx={{ p: 0, border: 0 }} />
+                </TableRow>
+              ) : null}
             </TableBody>
           </Table>
         </Paper>
@@ -182,3 +229,5 @@ export default function UploadStagingCard({
     </Card>
   )
 }
+
+export default memo(UploadStagingCard)

@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { memo, useCallback, useMemo, useState } from 'react'
 import {
   Accordion,
   AccordionDetails,
@@ -19,7 +19,14 @@ import {
   Typography,
 } from '@mui/material'
 import { ExpandMore as ExpandMoreIcon } from '@mui/icons-material'
+import { computeRowWindow } from '../lib/probeTableWindow'
 import type { JobSnapshot } from '../types'
+
+const TRANSFER_WINDOW_THRESHOLD = 60
+const TRANSFER_VIEWPORT_HEIGHT = 320
+const TRANSFER_HEADER_HEIGHT = 36
+const TRANSFER_ROW_HEIGHT = 34
+const TRANSFER_OVERSCAN = 8
 
 function formatBytes(value: number): string {
   if (!value) return '—'
@@ -41,12 +48,35 @@ type JobProgressPanelProps = {
   showCommand?: boolean
 }
 
-export default function JobProgressPanel({ job, onLoadResults, onLoadFiles, showCommand = true }: JobProgressPanelProps) {
+function JobProgressPanel({ job, onLoadResults, onLoadFiles, showCommand = true }: JobProgressPanelProps) {
   const failed = job.status === 'failed'
   const complete = job.status === 'completed'
   const resultRows = job.result?.rows?.length || 0
   const logs = String(job.logs || '').trim()
   const heading = `${job.number ? `Job #${job.number} · ` : ''}${complete ? 'Pipeline complete' : failed ? 'Pipeline failed' : `Pipeline: ${job.status_text || job.status}`}`
+  const [transferScrollTop, setTransferScrollTop] = useState(0)
+  const shouldWindowTransfers = job.transfers.length > TRANSFER_WINDOW_THRESHOLD
+
+  const handleTransferScroll = useCallback((event: React.UIEvent<HTMLDivElement>) => {
+    if (!shouldWindowTransfers) return
+    setTransferScrollTop(event.currentTarget.scrollTop)
+  }, [shouldWindowTransfers])
+
+  const transferWindow = useMemo(() => (
+    shouldWindowTransfers
+      ? computeRowWindow({
+        scrollTop: transferScrollTop,
+        viewportHeight: TRANSFER_VIEWPORT_HEIGHT,
+        rowHeight: TRANSFER_ROW_HEIGHT,
+        rowCount: job.transfers.length,
+        overscan: TRANSFER_OVERSCAN,
+        headerHeight: TRANSFER_HEADER_HEIGHT,
+      })
+      : { start: 0, end: job.transfers.length, padTop: 0, padBottom: 0 }
+  ), [shouldWindowTransfers, transferScrollTop, job.transfers.length])
+
+  const renderedTransfers = job.transfers.slice(transferWindow.start, transferWindow.end)
+
   return (
     <Card sx={{ mb: 2 }}>
       <CardContent>
@@ -107,8 +137,11 @@ export default function JobProgressPanel({ job, onLoadResults, onLoadFiles, show
           </Box>
         ))}
         {job.transfers.length ? (
-          <Box sx={{ mt: 1.5, overflow: 'auto' }}>
-            <Table size="small">
+          <Box
+            onScroll={handleTransferScroll}
+            sx={{ mt: 1.5, overflow: 'auto', maxHeight: shouldWindowTransfers ? TRANSFER_VIEWPORT_HEIGHT : undefined }}
+          >
+            <Table size="small" stickyHeader={shouldWindowTransfers}>
               <TableHead>
                 <TableRow>
                   <TableCell>File</TableCell>
@@ -118,14 +151,27 @@ export default function JobProgressPanel({ job, onLoadResults, onLoadFiles, show
                 </TableRow>
               </TableHead>
               <TableBody>
-                {job.transfers.map((transfer) => (
-                  <TableRow key={transfer.label}>
-                    <TableCell sx={{ wordBreak: 'break-all' }}>{transfer.label}</TableCell>
-                    <TableCell>{formatBytes(transfer.total || transfer.completed)}</TableCell>
-                    <TableCell>{transfer.percent}%</TableCell>
-                    <TableCell>{transfer.state || (transfer.percent >= 100 ? 'done' : 'running')}</TableCell>
+                {transferWindow.padTop > 0 ? (
+                  <TableRow aria-hidden="true" sx={{ height: transferWindow.padTop }}>
+                    <TableCell colSpan={4} sx={{ p: 0, border: 0 }} />
                   </TableRow>
-                ))}
+                ) : null}
+                {renderedTransfers.map((transfer, offset) => {
+                  const rowIndex = transferWindow.start + offset
+                  return (
+                    <TableRow key={`${transfer.label}-${rowIndex}`}>
+                      <TableCell sx={{ wordBreak: 'break-all' }}>{transfer.label}</TableCell>
+                      <TableCell>{formatBytes(transfer.total || transfer.completed)}</TableCell>
+                      <TableCell>{transfer.percent}%</TableCell>
+                      <TableCell>{transfer.state || (transfer.percent >= 100 ? 'done' : 'running')}</TableCell>
+                    </TableRow>
+                  )
+                })}
+                {transferWindow.padBottom > 0 ? (
+                  <TableRow aria-hidden="true" sx={{ height: transferWindow.padBottom }}>
+                    <TableCell colSpan={4} sx={{ p: 0, border: 0 }} />
+                  </TableRow>
+                ) : null}
               </TableBody>
             </Table>
           </Box>
@@ -171,3 +217,5 @@ export default function JobProgressPanel({ job, onLoadResults, onLoadFiles, show
     </Card>
   )
 }
+
+export default memo(JobProgressPanel)
