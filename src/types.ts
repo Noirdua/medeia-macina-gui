@@ -48,6 +48,7 @@ export type Probe = {
   options?: ProbeOption[]
   editions?: ProbeEdition[]
   borrowable?: boolean
+  selection_mode?: string
   media_type?: string
   read_url?: string
   borrow_url?: string
