@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import {
   Alert,
   Box,
@@ -26,15 +27,22 @@ type Props = {
   navigateHistory: (direction: 'previous' | 'next') => void | Promise<void>
 }
 
-export default function ResultsCardHeader({ table, job, online, busy, searching, loadingLabel = 'Searching…', canGoPrevious, canGoNext, navigateHistory }: Props) {
+function ResultsCardHeader({ table, job, online, busy, searching, loadingLabel = 'Searching…', canGoPrevious, canGoNext, navigateHistory }: Props) {
+  const rowCount = table?.rows?.length ?? 0
+  const totalCount = typeof table?.total === 'number' ? table.total : null
+  const resultCountLabel = totalCount !== null
+    ? (totalCount > rowCount && rowCount > 0
+      ? `· Showing ${rowCount} of ${totalCount} result${totalCount === 1 ? '' : 's'}`
+      : `· ${totalCount} result${totalCount === 1 ? '' : 's'}`)
+    : null
   return (
     <>
             <Stack direction="row" spacing={1} sx={{ justifyContent: 'space-between', alignItems: 'center', mb: table || job ? 1.5 : 0 }}>
               <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
                 {table?.title || 'Results'}
-                {table && typeof table.total === 'number' ? (
+                {resultCountLabel ? (
                   <Typography component="span" variant="body2" color="text.secondary" sx={{ ml: 1, fontWeight: 500 }}>
-                    · {table.total} result{table.total === 1 ? '' : 's'}
+                    {resultCountLabel}
                   </Typography>
                 ) : null}
               </Typography>
@@ -84,3 +92,5 @@ export default function ResultsCardHeader({ table, job, online, busy, searching,
     </>
   )
 }
+
+export default memo(ResultsCardHeader)
