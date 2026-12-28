@@ -34,6 +34,12 @@ import ResultTablePanel from '../components/ResultTablePanel'
 import ResultsCardHeader from '../components/ResultsCardHeader'
 import TablePaginationBar from '../components/TablePaginationBar'
 import { buildPaginatedSearchCommand, computePaginationState } from '../lib/searchPagination'
+import {
+  buildSearchSession,
+  loadSearchSession,
+  saveSearchSession,
+  shouldRerunRestoredSearch,
+} from '../lib/searchSession'
 import MpvMediaLink, { type PlaybackMeta } from '../components/MpvMediaLink'
 import TopNav from '../components/TopNav'
 import useJobs from '../hooks/useJobs'
@@ -128,6 +134,9 @@ const FALLBACK_ACTIONS: ActionInfo[] = [
 ]
 
 export default function MedeiaPage() {
+  // Restored once per mount: survives in-app remounts (memory) and reloads or
+  // Edge sleeping-tab discards of this browser tab (sessionStorage).
+  const [restoredSession] = useState(() => loadSearchSession())
   const [apiUrl, setApiUrl] = useState(() => localStorage.getItem(STORAGE_URL_KEY) || defaultApiUrl())
   const [token, setToken] = useState(() => localStorage.getItem(STORAGE_TOKEN_KEY) || '')
   const [online, setOnline] = useState(false)
@@ -137,7 +146,7 @@ export default function MedeiaPage() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [pluginsOpen, setPluginsOpen] = useState(false)
   const [toolsOpen, setToolsOpen] = useState(false)
-  const [instance, setInstance] = useState('*')
+  const [instance, setInstance] = useState(() => restoredSession?.instance || '*')
   const [plugins, setPlugins] = useState<PluginInfo[]>([])
   const [actions, setActions] = useState<ActionInfo[]>([])
   const [commands, setCommands] = useState<CommandInfo[]>([])
@@ -147,11 +156,11 @@ export default function MedeiaPage() {
   const [builderExtra, setBuilderExtra] = useState('')
   const [builderSelection, setBuilderSelection] = useState('')
   const [defaultStore, setDefaultStore] = useState('hydrusnetwork')
-  const [action, setAction] = useState('search')
-  const [plugin, setPlugin] = useState('hydrusnetwork')
-  const [query, setQuery] = useState('')
-  const [querySpecials, setQuerySpecials] = useState<Record<string, string>>({})
-  const [url, setUrl] = useState('')
+  const [action, setAction] = useState(() => restoredSession?.action || 'search')
+  const [plugin, setPlugin] = useState(() => restoredSession?.plugin || 'hydrusnetwork')
+  const [query, setQuery] = useState(() => restoredSession?.query || '')
+  const [querySpecials, setQuerySpecials] = useState<Record<string, string>>(() => restoredSession?.querySpecials || {})
+  const [url, setUrl] = useState(() => restoredSession?.url || '')
   const [probe, setProbe] = useState<Probe | null>(null)
   const [probeFormat, setProbeFormat] = useState('')
   const [probeSelectedIds, setProbeSelectedIds] = useState<string[]>([])
@@ -180,8 +189,8 @@ export default function MedeiaPage() {
   const [command, setCommand] = useState('')
   // Result tables are kept per workbench mode so a Probe playlist table never
   // shows on Search/Upload and Search results never show on Probe/Upload.
-  const [tablesByMode, setTablesByMode] = useState<Record<string, ResultTable | null>>({})
-  const [lastSearchCommand, setLastSearchCommand] = useState('')
+  const [tablesByMode, setTablesByMode] = useState<Record<string, ResultTable | null>>(() => restoredSession?.tablesByMode || {})
+  const [lastSearchCommand, setLastSearchCommand] = useState(() => restoredSession?.lastSearchCommand || '')
   const [tagDraft, setTagDraft] = useState('')
   const [editingTag, setEditingTag] = useState('')
   const [titleEditing, setTitleEditing] = useState(false)
@@ -207,7 +216,11 @@ export default function MedeiaPage() {
   const [deleteHydrusPlugin, setDeleteHydrusPlugin] = useState('hydrusnetwork')
   const [deleteBulkIndices, setDeleteBulkIndices] = useState<number[]>([])
   const [deletingFile, setDeletingFile] = useState(false)
-  const [selectedRowsByMode, setSelectedRowsByMode] = useState<Record<string, Set<number>>>({})
+  const [selectedRowsByMode, setSelectedRowsByMode] = useState<Record<string, Set<number>>>(() => {
+    const restored: Record<string, Set<number>> = {}
+    for (const [mode, list] of Object.entries(restoredSession?.selectedRowsByMode || {})) restored[mode] = new Set(list)
+    return restored
+  })
   const [pipePlugin, setPipePlugin] = useState('hydrusnetwork')
   const [pipeInstance, setPipeInstance] = useState('')
   const [pipeTags, setPipeTags] = useState('')
@@ -216,7 +229,7 @@ export default function MedeiaPage() {
   const [busy, setBusy] = useState('')
   const [clearingJobsHistory, setClearingJobsHistory] = useState(false)
   const [pendingScrapeJobId, setPendingScrapeJobId] = useState('')
-  const [page, setPage] = useState<'workbench' | 'advanced'>('workbench')
+  const [page, setPage] = useState<'workbench' | 'advanced'>(() => restoredSession?.page || 'workbench')
   const tableModeRef = useRef(action)
   tableModeRef.current = action
   const messageScopeRef = useRef('search')
@@ -587,7 +600,8 @@ export default function MedeiaPage() {
     setUrlDraft('')
     setEditingUrl('')
   }, [table?.details?.target?.hash, table?.details?.target?.instance])
-  const seenTablesRef = useRef<Record<string, ResultTable | null>>({})
+  // Start from the restored tables so restoring them is not treated as a table replacement that clears selection.
+  const seenTablesRef = useRef<Record<string, ResultTable | null>>(tablesByMode)
   useEffect(() => {
     const previous = seenTablesRef.current
     seenTablesRef.current = tablesByMode
@@ -604,6 +618,63 @@ export default function MedeiaPage() {
     })
     if (changedModes.includes(tableModeRef.current)) setPipeTags('')
   }, [tablesByMode])
+
+  // Persist the active search/workbench view for this browser tab so a reload or an
+  // Edge sleeping-tab discard (which reloads the tab when you come back) restores it.
+  const sessionSnapshot = useMemo(() => buildSearchSession({
+    page,
+    action,
+    plugin,
+    instance,
+    query,
+    querySpecials,
+    url,
+    lastSearchCommand,
+    tablesByMode,
+    selectedRowsByMode: Object.fromEntries(
+      Object.entries(selectedRowsByMode).map(([mode, rows]) => [mode, Array.from(rows)]),
+    ),
+  }), [page, action, plugin, instance, query, querySpecials, url, lastSearchCommand, tablesByMode, selectedRowsByMode])
+  const sessionSnapshotRef = useRef(sessionSnapshot)
+  sessionSnapshotRef.current = sessionSnapshot
+  const pendingRestoredSearchRef = useRef(shouldRerunRestoredSearch(restoredSession))
+  useEffect(() => {
+    // Don't overwrite a saved session while its omitted results are still being re-fetched.
+    if (pendingRestoredSearchRef.current) return
+    saveSearchSession(sessionSnapshot)
+  }, [sessionSnapshot])
+  useEffect(() => {
+    const flush = () => {
+      if (!pendingRestoredSearchRef.current) saveSearchSession(sessionSnapshotRef.current)
+    }
+    const onVisibility = () => { if (document.visibilityState === 'hidden') flush() }
+    window.addEventListener('pagehide', flush)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.removeEventListener('pagehide', flush)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [])
+  useEffect(() => {
+    if (!pendingRestoredSearchRef.current || !online) return
+    const command = restoredSession?.lastSearchCommand || ''
+    if (!command) {
+      pendingRestoredSearchRef.current = false
+      return
+    }
+    void (async () => {
+      try {
+        const data = await postApi(apiUrl, '/search', { command }, token)
+        setTable(resultTable(data), 'search')
+      } catch {
+        // Leave the restored query in place so the user can search again.
+      } finally {
+        // Allow saving again (the snapshot effect re-runs when the table arrives).
+        pendingRestoredSearchRef.current = false
+        saveSearchSession(sessionSnapshotRef.current)
+      }
+    })()
+  }, [online, apiUrl, token, restoredSession, setTable])
 
   const toggleRow = useCallback((index: number) => {
     setSelectedRows((prev) => {
