@@ -32,6 +32,8 @@ import {
 import { selectedIdSetOf, toggleSelectedId } from '../lib/probeTableWindow'
 import ResultTablePanel from '../components/ResultTablePanel'
 import ResultsCardHeader from '../components/ResultsCardHeader'
+import TablePaginationBar from '../components/TablePaginationBar'
+import { buildPaginatedSearchCommand, computePaginationState } from '../lib/searchPagination'
 import MpvMediaLink, { type PlaybackMeta } from '../components/MpvMediaLink'
 import TopNav from '../components/TopNav'
 import useJobs from '../hooks/useJobs'
@@ -179,6 +181,7 @@ export default function MedeiaPage() {
   // Result tables are kept per workbench mode so a Probe playlist table never
   // shows on Search/Upload and Search results never show on Probe/Upload.
   const [tablesByMode, setTablesByMode] = useState<Record<string, ResultTable | null>>({})
+  const [lastSearchCommand, setLastSearchCommand] = useState('')
   const [tagDraft, setTagDraft] = useState('')
   const [editingTag, setEditingTag] = useState('')
   const [titleEditing, setTitleEditing] = useState(false)
@@ -1638,6 +1641,7 @@ export default function MedeiaPage() {
     try {
       if (directSearch) {
         const data = await postApi(apiUrl, '/search', { command: finalCommand }, token)
+        setLastSearchCommand(finalCommand)
         setTable(resultTable(data), 'search')
         return
       }
@@ -1649,6 +1653,37 @@ export default function MedeiaPage() {
       setBusy('')
     }
   }
+
+  const tablePagination = useMemo(
+    () => computePaginationState({
+      rowCount: table?.rows?.length ?? 0,
+      total: table?.total,
+      limit: table?.limit,
+      offset: table?.offset,
+    }),
+    [table?.rows?.length, table?.total, table?.limit, table?.offset],
+  )
+
+  const handlePageChange = useCallback((nextOffset: number, nextLimit: number) => {
+    const baseCmd = lastSearchCommand || (action === 'search' ? builtCommand() : '')
+    if (!baseCmd || !/^file\s+-search\b/i.test(baseCmd)) return
+    const nextCmd = buildPaginatedSearchCommand(baseCmd, { limit: nextLimit, offset: nextOffset })
+    if (!nextCmd) return
+    void (async () => {
+      setBusy('search')
+      setError('', 'search')
+      try {
+        const data = await postApi(apiUrl, '/search', { command: nextCmd }, token)
+        clearSelection()
+        setLastSearchCommand(nextCmd)
+        setTable(resultTable(data), 'search')
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err), 'search')
+      } finally {
+        setBusy('')
+      }
+    })()
+  }, [lastSearchCommand, action, apiUrl, token, clearSelection, setTable, setError])
 
   const probeRows = useMemo<string[][]>(() => (probe ? [
     ['Title', probe.title],
@@ -2221,6 +2256,14 @@ export default function MedeiaPage() {
                 setDeleteBulkIndices={setDeleteBulkIndices}
                 setDeleteDialogOpen={setDeleteDialogOpen}
                 onScrapeSelected={() => scrapeItems(selectedIndices)}
+              />
+            ) : null}
+
+            {hasTable && table && Boolean(lastSearchCommand) && (tablePagination.showBar || tablePagination.total > 50) ? (
+              <TablePaginationBar
+                pagination={tablePagination}
+                disabled={!online || busy === 'search'}
+                onPageChange={handlePageChange}
               />
             ) : null}
 
