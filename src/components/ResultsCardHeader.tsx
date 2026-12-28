@@ -14,6 +14,7 @@ import {
   ChevronRight as ChevronRightIcon,
 } from '@mui/icons-material'
 import type { JobSnapshot, ResultTable } from '../types'
+import { formatResultRangeLabel } from '../lib/searchPagination'
 
 type Props = {
   table: ResultTable | null
@@ -28,13 +29,11 @@ type Props = {
 }
 
 function ResultsCardHeader({ table, job, online, busy, searching, loadingLabel = 'Searching…', canGoPrevious, canGoNext, navigateHistory }: Props) {
-  const rowCount = table?.rows?.length ?? 0
-  const totalCount = typeof table?.total === 'number' ? table.total : null
-  const resultCountLabel = totalCount !== null
-    ? (totalCount > rowCount && rowCount > 0
-      ? `· Showing ${rowCount} of ${totalCount} result${totalCount === 1 ? '' : 's'}`
-      : `· ${totalCount} result${totalCount === 1 ? '' : 's'}`)
-    : null
+  const resultCountLabel = formatResultRangeLabel({
+    rowCount: table?.rows?.length ?? 0,
+    total: table?.total,
+    offset: table?.offset,
+  })
   return (
     <>
             <Stack direction="row" spacing={1} sx={{ justifyContent: 'space-between', alignItems: 'center', mb: table || job ? 1.5 : 0 }}>

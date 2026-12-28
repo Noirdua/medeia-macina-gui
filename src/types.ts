@@ -178,6 +178,8 @@ export type ResultPayload = {
   details?: ItemDetails
   message?: string
   total?: number
+  limit?: number
+  offset?: number
   bulk?: { tags?: boolean; urls?: boolean; delete?: boolean }
   row_sources?: { plugin?: string; instance?: string }[]
 }
@@ -206,6 +208,8 @@ export type ResultTable = {
   details?: ItemDetails
   message?: string
   total?: number
+  limit?: number
+  offset?: number
   bulk?: { tags?: boolean; urls?: boolean; delete?: boolean }
   row_sources?: { plugin?: string; instance?: string }[]
 }

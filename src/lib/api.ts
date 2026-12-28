@@ -155,7 +155,10 @@ export function resultTable(data: ResultPayload): ResultTable {
     details: data.details,
     message: data.message,
     total: data.total,
+    limit: data.limit,
+    offset: data.offset,
     bulk: data.bulk,
+    row_sources: data.row_sources,
   }
 }
 
