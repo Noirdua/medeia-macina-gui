@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Button,
   Checkbox,
@@ -16,14 +16,20 @@ import {
 import { AddCircleOutline as AddCircleOutlineIcon, Check as CheckIcon, ContentCopy as ContentCopyIcon } from '@mui/icons-material'
 import { alpha, useTheme } from '@mui/material/styles'
 import { hasActiveTextSelection } from '../lib/api'
-import { computeRowWindow } from '../lib/probeTableWindow'
+import {
+  averageMeasuredHeight,
+  buildRowOffsets,
+  computeVariableRowWindow,
+  shouldWindowResultRows,
+} from '../lib/probeTableWindow'
 import type { ResultTable, RowAction } from '../types'
 
-const WINDOW_THRESHOLD = 60
 const DEFAULT_VIEWPORT_HEIGHT = 560
 const HEADER_HEIGHT_PX = 38
-const ROW_HEIGHT_ESTIMATE_PX = 42
-const ROW_OVERSCAN = 10
+const ROW_HEIGHT_ESTIMATE_PX = 76
+/** Render generous extra px (~1.5 viewports, min 800px) above and below when virtualizing >1000 rows. */
+const MIN_OVERSCAN_PX = 800
+const OVERSCAN_VIEWPORTS = 1.5
 
 type Props = {
   table: ResultTable
@@ -40,6 +46,7 @@ type Props = {
 }
 
 type ResultRowProps = {
+  dataIndex: number
   row: string[]
   rowIndex: number
   columns: string[]
@@ -57,6 +64,7 @@ type ResultRowProps = {
 }
 
 const ResultTableRow = memo(function ResultTableRow({
+  dataIndex,
   row,
   rowIndex,
   columns,
@@ -76,6 +84,7 @@ const ResultTableRow = memo(function ResultTableRow({
     <TableRow
       hover
       selected={selected}
+      data-row-index={dataIndex}
       onClick={() => { if (hasActiveTextSelection()) return; if (action?.view === 'browse') void selectRow(rowIndex) }}
       sx={{
         cursor: action?.view === 'browse' ? 'pointer' : 'default',
@@ -202,51 +211,101 @@ function ResultTablePanel({
   const containerRef = useRef<HTMLDivElement | null>(null)
   const [scrollTop, setScrollTop] = useState(0)
   const [viewportHeight, setViewportHeight] = useState(DEFAULT_VIEWPORT_HEIGHT)
+  // Measured height of each row (0 = not measured yet) for >1000-row virtualized tables.
+  const heightsRef = useRef<number[]>([])
+  const lastWidthRef = useRef<number>(0)
+  const [measureVersion, setMeasureVersion] = useState(0)
 
-  const shouldWindow = table.rows.length > WINDOW_THRESHOLD
+  const shouldWindow = shouldWindowResultRows(table.rows.length)
 
   useEffect(() => {
+    heightsRef.current = []
+    setMeasureVersion((version) => version + 1)
     setScrollTop(0)
     if (containerRef.current) {
       containerRef.current.scrollTop = 0
       if (containerRef.current.clientHeight > 0) {
         setViewportHeight(containerRef.current.clientHeight)
       }
+      lastWidthRef.current = containerRef.current.clientWidth
     }
   }, [table])
 
   useEffect(() => {
     const el = containerRef.current
     if (!el || !shouldWindow || typeof ResizeObserver === 'undefined') return
+    lastWidthRef.current = el.clientWidth
     const observer = new ResizeObserver(() => {
       if (el.clientHeight > 0) setViewportHeight(el.clientHeight)
+      const nextWidth = el.clientWidth
+      if (nextWidth > 0 && lastWidthRef.current > 0 && Math.abs(nextWidth - lastWidthRef.current) > 2) {
+        lastWidthRef.current = nextWidth
+        heightsRef.current = []
+        setMeasureVersion((version) => version + 1)
+      } else if (nextWidth > 0) {
+        lastWidthRef.current = nextWidth
+      }
     })
     observer.observe(el)
     if (el.clientHeight > 0) setViewportHeight(el.clientHeight)
     return () => observer.disconnect()
   }, [shouldWindow])
 
+  // Update scrollTop directly in the scroll event so scrollbar drags and jumps commit immediately
+  // without an extra requestAnimationFrame frame of blank spacer.
   const handleScroll = useCallback((event: React.UIEvent<HTMLDivElement>) => {
     if (!shouldWindow) return
     const el = event.currentTarget
-    setScrollTop(el.scrollTop)
+    const nextTop = el.scrollTop
     if (el.clientHeight > 0 && el.clientHeight !== viewportHeight) {
       setViewportHeight(el.clientHeight)
     }
+    setScrollTop((prev) => (Math.abs(nextTop - prev) >= 1 ? nextTop : prev))
   }, [shouldWindow, viewportHeight])
 
+  const offsets = useMemo(() => {
+    if (!shouldWindow) return null
+    const heights = heightsRef.current
+    const fallback = averageMeasuredHeight(heights, ROW_HEIGHT_ESTIMATE_PX)
+    return buildRowOffsets(table.rows.length, heights, fallback)
+    // measureVersion changes whenever a measured row height changes or width resets.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shouldWindow, table, measureVersion])
+
   const win = useMemo(() => (
-    shouldWindow
-      ? computeRowWindow({
+    shouldWindow && offsets
+      ? computeVariableRowWindow({
         scrollTop,
         viewportHeight,
-        rowHeight: ROW_HEIGHT_ESTIMATE_PX,
         rowCount: table.rows.length,
-        overscan: ROW_OVERSCAN,
+        offsets,
+        overscanPx: Math.max(MIN_OVERSCAN_PX, viewportHeight * OVERSCAN_VIEWPORTS),
         headerHeight: HEADER_HEIGHT_PX,
       })
       : { start: 0, end: table.rows.length, padTop: 0, padBottom: 0 }
-  ), [shouldWindow, scrollTop, viewportHeight, table.rows.length])
+  ), [shouldWindow, offsets, scrollTop, viewportHeight, table.rows.length])
+
+  // Measure the mounted rows before paint and remember their real heights.
+  useLayoutEffect(() => {
+    const el = containerRef.current
+    if (!el || !shouldWindow) return
+    if (heightsRef.current.length !== table.rows.length) {
+      heightsRef.current = new Array<number>(table.rows.length).fill(0)
+    }
+    const store = heightsRef.current
+    let changed = false
+    const rows = el.querySelectorAll<HTMLTableRowElement>('tbody tr[data-row-index]')
+    rows.forEach((row) => {
+      const index = Number(row.dataset.rowIndex)
+      const height = row.getBoundingClientRect().height
+      if (!Number.isInteger(index) || index < 0 || index >= store.length || !(height > 0)) return
+      if (Math.abs(store[index] - height) > 0.5) {
+        store[index] = height
+        changed = true
+      }
+    })
+    if (changed) setMeasureVersion((version) => version + 1)
+  }, [shouldWindow, table, win.start, win.end, measureVersion])
 
   const copyCellText = useCallback((key: string, text: string) => {
     void (async () => {
@@ -275,15 +334,15 @@ function ResultTablePanel({
 
   const colSpan = table.columns.length + (rowSelectable ? 2 : 1)
   const busyRun = busy === 'run'
-  const renderedRows = table.rows.slice(win.start, win.end)
+  const renderedRows = shouldWindow ? table.rows.slice(win.start, win.end) : table.rows
 
   return (
     <TableContainer
       ref={containerRef}
       component={Paper}
       variant="outlined"
-      onScroll={handleScroll}
-      sx={shouldWindow ? { maxHeight: '65vh', overflow: 'auto' } : undefined}
+      onScroll={shouldWindow ? handleScroll : undefined}
+      sx={{ maxHeight: '65vh', overflow: 'auto' }}
     >
       <Table size="small" stickyHeader>
         <TableHead>
@@ -318,6 +377,7 @@ function ResultTablePanel({
             return (
               <ResultTableRow
                 key={index}
+                dataIndex={index}
                 row={row}
                 rowIndex={rowIndex}
                 columns={table.columns}

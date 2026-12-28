@@ -77,3 +77,114 @@ export function computeRowWindow(input: RowWindowInput): RowWindow {
     padBottom: Math.max(0, (rowCount - safeEnd) * rowHeight),
   }
 }
+
+export type VariableRowWindowInput = {
+  scrollTop: number
+  viewportHeight: number
+  rowCount: number
+  /**
+   * Prefix sums of row heights: `offsets[i]` is the distance in px from the top of row 0 to the
+   * top of row i, and `offsets[rowCount]` is the total body height. Length must be rowCount + 1.
+   */
+  offsets: ArrayLike<number>
+  /** Extra px rendered above and below the viewport so fast scrolling does not reveal spacers. */
+  overscanPx?: number
+  /** Height in px of the sticky header that covers the top of the scroll container. */
+  headerHeight?: number
+}
+
+/** Index of the row containing body offset `y` (largest i with offsets[i] <= y), clamped to rows. */
+function rowIndexAtOffset(offsets: ArrayLike<number>, rowCount: number, y: number): number {
+  let lo = 0
+  let hi = rowCount - 1
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1
+    if (offsets[mid] <= y) lo = mid
+    else hi = mid - 1
+  }
+  return lo
+}
+
+/**
+ * Variable-row-height windowing. Result tables wrap long titles, tags and paths, so rows differ in
+ * height; assuming one fixed height makes the rendered slice drift away from the scroll position and
+ * leaves blank spacer gaps in the viewport. Using measured prefix sums keeps the slice aligned.
+ */
+export function computeVariableRowWindow(input: VariableRowWindowInput): RowWindow {
+  const rowCount = Math.max(0, Math.floor(input.rowCount) || 0)
+  const offsets = input.offsets
+  if (rowCount === 0 || !offsets || offsets.length < rowCount + 1) return { start: 0, end: rowCount, padTop: 0, padBottom: 0 }
+  const headerHeight = Math.max(0, input.headerHeight ?? 0)
+  const total = offsets[rowCount]
+  const viewportHeight = input.viewportHeight > 0 ? input.viewportHeight : 560
+  const overscanPx = Math.max(0, input.overscanPx ?? viewportHeight)
+  const maxScroll = Math.max(0, total + headerHeight - viewportHeight)
+  const scrollTop = Math.min(Math.max(0, input.scrollTop || 0), maxScroll)
+  // Body coordinates: the body starts below the header, and the sticky header hides the top headerHeight px.
+  const viewTop = scrollTop
+  const viewBottom = Math.max(0, scrollTop + viewportHeight - headerHeight)
+  const first = rowIndexAtOffset(offsets, rowCount, viewTop)
+  const last = rowIndexAtOffset(offsets, rowCount, Math.max(viewTop, viewBottom - 0.01))
+  let start = first
+  while (start > 0 && offsets[first] - offsets[start - 1] < overscanPx) start -= 1
+  let end = Math.min(rowCount, last + 1)
+  while (end < rowCount && offsets[end] - offsets[last + 1] < overscanPx) end += 1
+  start = Math.max(0, Math.min(start, rowCount - 1))
+  end = Math.max(start + 1, Math.min(rowCount, end))
+  return {
+    start,
+    end,
+    padTop: offsets[start],
+    padBottom: Math.max(0, total - offsets[end]),
+  }
+}
+
+/**
+ * Build prefix sums from measured row heights. Rows not measured yet (<= 0 or missing) use
+ * `fallbackHeight`, typically the average of the rows measured so far.
+ */
+export function buildRowOffsets(
+  rowCount: number,
+  heights: ArrayLike<number | undefined>,
+  fallbackHeight: number,
+): Float64Array {
+  const count = Math.max(0, Math.floor(rowCount) || 0)
+  const fallback = fallbackHeight > 0 ? fallbackHeight : 1
+  const offsets = new Float64Array(count + 1)
+  for (let i = 0; i < count; i += 1) {
+    const h = heights[i]
+    offsets[i + 1] = offsets[i] + (typeof h === 'number' && h > 0 ? h : fallback)
+  }
+  return offsets
+}
+
+/** Average of the measured heights, or `fallback` when nothing has been measured yet. */
+export function averageMeasuredHeight(heights: ArrayLike<number | undefined>, fallback: number): number {
+  let sum = 0
+  let count = 0
+  for (let i = 0; i < heights.length; i += 1) {
+    const h = heights[i]
+    if (typeof h === 'number' && h > 0) {
+      sum += h
+      count += 1
+    }
+  }
+  return count > 0 ? sum / count : fallback
+}
+
+/**
+ * Maximum row count rendered directly in ResultTablePanel before switching to variable-height
+ * virtualization. Keeping <= 1,000 rows mounted (which covers all paginated sizes including 500)
+ * eliminates scroll-time unmounting/remounting and guarantees 0ms scrollbar drags in both directions.
+ */
+export const RESULT_TABLE_WINDOW_THRESHOLD = 1000
+
+/** Whether ResultTablePanel should virtualize `rowCount` rows. */
+export function shouldWindowResultRows(
+  rowCount: number,
+  threshold: number = RESULT_TABLE_WINDOW_THRESHOLD,
+): boolean {
+  const count = Math.max(0, Math.floor(Number(rowCount) || 0))
+  const limit = Math.max(0, Math.floor(Number(threshold) || 0))
+  return count > limit
+}

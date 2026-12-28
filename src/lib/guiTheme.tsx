@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { CssBaseline } from '@mui/material'
-import { ThemeProvider, createTheme, type Theme } from '@mui/material/styles'
+import { ThemeProvider, alpha, createTheme, type Theme } from '@mui/material/styles'
 
 export type GuiThemeOption = {
   id: string
@@ -216,6 +216,10 @@ export function buildGuiTheme(themeId: string): Theme {
     : { main: option.primary }
   const selectionBackground = option.primary
   const selectionColor = option.primaryContrast || (option.mode === 'light' ? '#ffffff' : '#0b0f14')
+  const scrollThumb = option.mode === 'light' ? 'rgba(15,23,42,0.28)' : 'rgba(255,255,255,0.24)'
+  const scrollThumbHover = alpha(option.primary, option.mode === 'light' ? 0.55 : 0.52)
+  const scrollThumbActive = alpha(option.primary, option.mode === 'light' ? 0.75 : 0.72)
+  const scrollTrack = 'transparent'
   return createTheme({
     palette: {
       mode: option.mode,
@@ -242,6 +246,45 @@ export function buildGuiTheme(themeId: string): Theme {
           '::-moz-selection': {
             backgroundColor: selectionBackground,
             color: selectionColor,
+          },
+          // Themed scrollbars everywhere (results table, probe table, dialogs, page).
+          // color-scheme stops Chromium/Edge on Windows from drawing the bright default scrollbar.
+          html: {
+            colorScheme: option.mode,
+          },
+          // Only apply standard scrollbar-width/color on browsers without ::-webkit-scrollbar
+          // (e.g. Firefox); in Chromium/Edge 121+, setting scrollbar-width disables ::-webkit-scrollbar.
+          '@supports not selector(::-webkit-scrollbar)': {
+            '*': {
+              scrollbarWidth: 'thin',
+              scrollbarColor: `${scrollThumb} ${scrollTrack}`,
+            },
+          },
+          '*::-webkit-scrollbar': {
+            width: 10,
+            height: 10,
+          },
+          '*::-webkit-scrollbar-track': {
+            backgroundColor: scrollTrack,
+          },
+          '*::-webkit-scrollbar-thumb': {
+            backgroundColor: scrollThumb,
+            borderRadius: 999,
+            border: '2px solid transparent',
+            backgroundClip: 'padding-box',
+          },
+          '*::-webkit-scrollbar-thumb:hover': {
+            backgroundColor: scrollThumbHover,
+            border: '2px solid transparent',
+            backgroundClip: 'padding-box',
+          },
+          '*::-webkit-scrollbar-thumb:active': {
+            backgroundColor: scrollThumbActive,
+            border: '2px solid transparent',
+            backgroundClip: 'padding-box',
+          },
+          '*::-webkit-scrollbar-corner': {
+            backgroundColor: 'transparent',
           },
         },
       },
