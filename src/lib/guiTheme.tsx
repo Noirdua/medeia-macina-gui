@@ -252,6 +252,12 @@ export function buildGuiTheme(themeId: string): Theme {
           html: {
             colorScheme: option.mode,
           },
+          // Phones: keep form controls at 16px so iOS Safari does not zoom in when one is focused.
+          '@media (max-width:599.95px)': {
+            'input:not([type="checkbox"]):not([type="radio"]), textarea, select, .MuiSelect-select': {
+              fontSize: '16px !important',
+            },
+          },
           // Only apply standard scrollbar-width/color on browsers without ::-webkit-scrollbar
           // (e.g. Firefox); in Chromium/Edge 121+, setting scrollbar-width disables ::-webkit-scrollbar.
           '@supports not selector(::-webkit-scrollbar)': {

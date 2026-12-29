@@ -13,8 +13,9 @@ import {
   TableRow,
   Tooltip,
 } from '@mui/material'
-import { AddCircleOutline as AddCircleOutlineIcon, Check as CheckIcon, ContentCopy as ContentCopyIcon } from '@mui/icons-material'
+import { AddCircleOutline as AddCircleOutlineIcon, Check as CheckIcon, ChevronRight as ChevronRightIcon, ContentCopy as ContentCopyIcon } from '@mui/icons-material'
 import { alpha, useTheme } from '@mui/material/styles'
+import useMediaQuery from '@mui/material/useMediaQuery'
 import { hasActiveTextSelection } from '../lib/api'
 import {
   averageMeasuredHeight,
@@ -22,12 +23,48 @@ import {
   computeVariableRowWindow,
   shouldWindowResultRows,
 } from '../lib/probeTableWindow'
+import { essentialColumnKind, visibleColumnIndices } from '../lib/mobileColumns'
 import type { ResultTable, RowAction } from '../types'
 import useResultTableHeight from '../hooks/useResultTableHeight'
 
 const DEFAULT_VIEWPORT_HEIGHT = 560
 const HEADER_HEIGHT_PX = 38
 const ROW_HEIGHT_ESTIMATE_PX = 76
+/**
+ * Phone layout (table-layout: fixed): Size and Ext stay narrow on one line; Title and Tag share
+ * the remaining width and wrap long tokens instead of widening the table.
+ */
+function compactCellSx(column: unknown) {
+  const kind = essentialColumnKind(column)
+  if (kind === 'size') return { whiteSpace: 'nowrap' as const, px: 0.5 }
+  if (kind === 'extension') return { whiteSpace: 'nowrap' as const, px: 0.5 }
+  // Prefer breaking at spaces/commas; only split a token when it cannot fit on its own line.
+  return { wordBreak: 'normal' as const, overflowWrap: 'break-word' as const }
+}
+
+/** Phone layout: column widths for the fixed-layout table (Title/Tag share what is left). */
+const COMPACT_CHECKBOX_WIDTH = 34
+const COMPACT_ACTION_WIDTH = 32
+/** Tag column: fits a typical "author:manly" token at 13px without splitting it (375px phones). */
+const COMPACT_TAGS_WIDTH = 92
+
+/** Phone layout: clamp long tag lists to two lines (the full value is still in Details). */
+const compactTagClampSx = {
+  display: '-webkit-box',
+  WebkitLineClamp: 2,
+  WebkitBoxOrient: 'vertical',
+  overflow: 'hidden',
+} as const
+
+/** Phone layout: narrow checkbox column. */
+const compactCheckboxCellSx = {
+  width: COMPACT_CHECKBOX_WIDTH,
+  // '&&' beats MUI's .MuiTableCell-paddingCheckbox padding (0 12px 0 16px).
+  '&&': { px: 0 },
+  textAlign: 'center',
+  '& .MuiCheckbox-root': { p: '5px' },
+} as const
+
 /** Render generous extra px (~1.5 viewports, min 800px) above and below when virtualizing >1000 rows. */
 const MIN_OVERSCAN_PX = 800
 const OVERSCAN_VIEWPORTS = 1.5
@@ -58,6 +95,9 @@ type ResultRowProps = {
   selectedRowBg: string
   selectedRowHoverBg: string
   copiedCellKey: string | null
+  /** Indices (into columns/row) of the cells to render; a subset on phones. */
+  visibleColumns: number[]
+  compact: boolean
   toggleRow: (index: number) => void
   selectRow: (index: number) => void | Promise<void>
   renderCellValue: (value: string, row?: string[]) => React.ReactNode
@@ -76,6 +116,8 @@ const ResultTableRow = memo(function ResultTableRow({
   selectedRowBg,
   selectedRowHoverBg,
   copiedCellKey,
+  visibleColumns,
+  compact,
   toggleRow,
   selectRow,
   renderCellValue,
@@ -94,7 +136,7 @@ const ResultTableRow = memo(function ResultTableRow({
       }}
     >
       {rowSelectable ? (
-        <TableCell padding="checkbox" onClick={(event) => event.stopPropagation()}>
+        <TableCell padding="checkbox" sx={compact ? compactCheckboxCellSx : undefined} onClick={(event) => event.stopPropagation()}>
           <Checkbox
             size="small"
             checked={selected}
@@ -102,7 +144,8 @@ const ResultTableRow = memo(function ResultTableRow({
           />
         </TableCell>
       ) : null}
-      {row.map((cell, cellIndex) => {
+      {visibleColumns.map((cellIndex) => {
+        const cell = row[cellIndex]
         const cellKey = `${rowIndex}:${cellIndex}`
         const copyText = String(cell ?? '')
         const isTagsColumn = String(columns[cellIndex] || '').toLowerCase().includes('tag')
@@ -116,6 +159,8 @@ const ResultTableRow = memo(function ResultTableRow({
               wordBreak: 'break-word',
               position: 'relative',
               pr: copyText ? 3.5 : undefined,
+              ...(compact ? { px: 0.5, fontSize: '0.8125rem' } : {}),
+              ...(compact ? compactCellSx(columns[cellIndex]) : {}),
               userSelect: 'text',
               WebkitUserSelect: 'text',
               '&:hover .result-cell-copy': { opacity: 1 },
@@ -147,12 +192,42 @@ const ResultTableRow = memo(function ResultTableRow({
                 </IconButton>
               </Tooltip>
             ) : null}
-            {renderCellValue(cell, row)}
+            {compact && essentialColumnKind(columns[cellIndex]) === 'tags' ? (
+              <div style={compactTagClampSx}>{renderCellValue(cell, row)}</div>
+            ) : renderCellValue(cell, row)}
           </TableCell>
         )
       })}
-      <TableCell align="right" sx={{ whiteSpace: 'nowrap' }} onClick={(event) => event.stopPropagation()}>
+      <TableCell align="right" sx={{ whiteSpace: 'nowrap', ...(compact ? { px: 0 } : {}) }} onClick={(event) => event.stopPropagation()}>
         <Stack direction="row" spacing={0.5} sx={{ justifyContent: 'flex-end', alignItems: 'center' }}>
+          {compact ? (
+            <Tooltip title={action?.label || 'Open'}>
+              <span>
+                <IconButton
+                  size="small"
+                  aria-label={action?.label || 'Open'}
+                  disabled={busyRun}
+                  color={action?.pipe || action?.needs_destination ? (selected ? 'primary' : 'default') : 'default'}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    if (action?.view === 'item' || action?.view === 'browse') {
+                      void selectRow(rowIndex)
+                    } else if (action?.pipe || action?.needs_destination) {
+                      toggleRow(rowIndex)
+                    } else {
+                      void selectRow(rowIndex)
+                    }
+                  }}
+                  sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1 }}
+                >
+                  {action?.pipe || action?.needs_destination
+                    ? <AddCircleOutlineIcon fontSize="small" />
+                    : <ChevronRightIcon fontSize="small" />}
+                </IconButton>
+              </span>
+            </Tooltip>
+          ) : (
+          <>
           <Button
             size="small"
             variant={action?.pipe || action?.needs_destination ? (selected ? 'contained' : 'outlined') : 'outlined'}
@@ -186,6 +261,8 @@ const ResultTableRow = memo(function ResultTableRow({
               </span>
             </Tooltip>
           ) : null}
+          </>
+          )}
         </Stack>
       </TableCell>
     </TableRow>
@@ -206,6 +283,12 @@ function ResultTablePanel({
   renderCellValue,
 }: Props) {
   const theme = useTheme()
+  // Phones (MUI sm and below): show only Title, Tags, Size and Extension.
+  const compact = useMediaQuery(theme.breakpoints.down('sm'))
+  const visibleColumns = useMemo(
+    () => visibleColumnIndices(table.columns, compact),
+    [table.columns, compact],
+  )
   const selectedRowBg = alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.30 : 0.16)
   const selectedRowHoverBg = alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.42 : 0.24)
   const [copiedCell, setCopiedCell] = useState<string | null>(null)
@@ -339,7 +422,7 @@ function ResultTablePanel({
     })()
   }, [])
 
-  const colSpan = table.columns.length + (rowSelectable ? 2 : 1)
+  const colSpan = visibleColumns.length + (rowSelectable ? 2 : 1)
   const busyRun = busy === 'run'
   const renderedRows = shouldWindow ? table.rows.slice(win.start, win.end) : table.rows
 
@@ -353,11 +436,22 @@ function ResultTablePanel({
       style={{ maxHeight: maxHeight ?? '65vh' }}
       sx={{ overflow: 'auto' }}
     >
-      <Table size="small" stickyHeader>
+      <Table size="small" stickyHeader sx={compact ? { tableLayout: 'fixed', width: '100%' } : undefined}>
+        {compact ? (
+          <colgroup>
+            {rowSelectable ? <col style={{ width: COMPACT_CHECKBOX_WIDTH }} /> : null}
+            {visibleColumns.map((columnIndex) => {
+              const kind = essentialColumnKind(table.columns[columnIndex])
+              const width = kind === 'size' ? 56 : kind === 'extension' ? 40 : kind === 'tags' ? COMPACT_TAGS_WIDTH : undefined
+              return <col key={columnIndex} style={width ? { width } : undefined} />
+            })}
+            <col style={{ width: COMPACT_ACTION_WIDTH }} />
+          </colgroup>
+        ) : null}
         <TableHead>
           <TableRow>
             {rowSelectable ? (
-              <TableCell padding="checkbox">
+              <TableCell padding="checkbox" sx={compact ? compactCheckboxCellSx : undefined}>
                 <Checkbox
                   size="small"
                   checked={allRowsSelected}
@@ -369,8 +463,10 @@ function ResultTablePanel({
                 />
               </TableCell>
             ) : null}
-            {table.columns.map((column) => <TableCell key={column}>{column}</TableCell>)}
-            <TableCell align="right" />
+            {visibleColumns.map((columnIndex) => (
+              <TableCell key={columnIndex} sx={compact ? { px: 0.5, ...compactCellSx(table.columns[columnIndex]) } : undefined}>{table.columns[columnIndex]}</TableCell>
+            ))}
+            <TableCell align="right" sx={compact ? { width: COMPACT_ACTION_WIDTH, px: 0 } : undefined} />
           </TableRow>
         </TableHead>
         <TableBody>
@@ -397,6 +493,8 @@ function ResultTablePanel({
                 selectedRowBg={selectedRowBg}
                 selectedRowHoverBg={selectedRowHoverBg}
                 copiedCellKey={rowCopiedKey}
+                visibleColumns={visibleColumns}
+                compact={compact}
                 toggleRow={toggleRow}
                 selectRow={selectRow}
                 renderCellValue={renderCellValue}
