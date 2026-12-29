@@ -23,6 +23,7 @@ import {
   shouldWindowResultRows,
 } from '../lib/probeTableWindow'
 import type { ResultTable, RowAction } from '../types'
+import useResultTableHeight from '../hooks/useResultTableHeight'
 
 const DEFAULT_VIEWPORT_HEIGHT = 560
 const HEADER_HEIGHT_PX = 38
@@ -217,6 +218,7 @@ function ResultTablePanel({
   const [measureVersion, setMeasureVersion] = useState(0)
 
   const shouldWindow = shouldWindowResultRows(table.rows.length)
+  const maxHeight = useResultTableHeight(containerRef)
 
   useEffect(() => {
     heightsRef.current = []
@@ -285,6 +287,11 @@ function ResultTablePanel({
       : { start: 0, end: table.rows.length, padTop: 0, padBottom: 0 }
   ), [shouldWindow, offsets, scrollTop, viewportHeight, table.rows.length])
 
+  useLayoutEffect(() => {
+    const el = containerRef.current
+    if (el && shouldWindow && el.clientHeight > 0) setViewportHeight(el.clientHeight)
+  }, [maxHeight, shouldWindow])
+
   // Measure the mounted rows before paint and remember their real heights.
   useLayoutEffect(() => {
     const el = containerRef.current
@@ -343,7 +350,8 @@ function ResultTablePanel({
       data-result-table=""
       variant="outlined"
       onScroll={shouldWindow ? handleScroll : undefined}
-      sx={{ maxHeight: '65vh', overflow: 'auto' }}
+      style={{ maxHeight: maxHeight ?? '65vh' }}
+      sx={{ overflow: 'auto' }}
     >
       <Table size="small" stickyHeader>
         <TableHead>

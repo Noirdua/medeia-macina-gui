@@ -2342,7 +2342,7 @@ export default function MedeiaPage() {
   }, [activeBulkMode, showBulkActionPanel, advancedTemplates, advancedAction, selectedIndicesKey, apiUrl, token])
 
   return (
-    <Box sx={{ minHeight: '100dvh', pb: 6 }}>
+    <Box sx={{ minHeight: '100dvh', pb: page === 'workbench' && hasTable && table ? '12px' : 6 }}>
       <TopNav
         online={online}
         authRequired={authRequired}
@@ -2473,8 +2473,11 @@ export default function MedeiaPage() {
           />
         ) : null}
 
-        <Card sx={{ mb: 2 }}>
-          <CardContent sx={{ p: { xs: 2, md: 2.5 } }}>
+        <Card sx={{ mb: hasTable && table && !job ? 0 : 2 }}>
+          <CardContent sx={{
+            p: { xs: 2, md: 2.5 },
+            ...(hasTable && table ? { '&:last-child': { pb: { xs: 2, md: 2 } } } : {}),
+          }}>
             <ResultsCardHeader
               table={table}
               job={job}
