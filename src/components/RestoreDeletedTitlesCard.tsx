@@ -17,8 +17,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material'
-import RestoreIcon from '@mui/icons-material/RestoreFromTrash'
-import SearchIcon from '@mui/icons-material/Search'
+import { RestoreFromTrash as RestoreIcon, Search as SearchIcon } from '@mui/icons-material'
 import {
   hydrusInstanceChoices,
   restoreButtonLabel,
