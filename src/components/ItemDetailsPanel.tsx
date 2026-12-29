@@ -16,6 +16,7 @@ import {
 } from '@mui/material'
 import { AutoAwesome as AutoAwesomeIcon, Check as CheckIcon, ContentCopy as ContentCopyIcon, MenuBook as MenuBookIcon, PlayArrow as PlayArrowIcon } from '@mui/icons-material'
 import MpvMediaLink, { type PlaybackMeta } from './MpvMediaLink'
+import DebugMetadataButton from './DebugMetadataButton'
 import { isLocalPath } from '../lib/api'
 import { hasActiveTextSelection } from '../lib/api'
 import type { ItemDetails, PluginInfo, ResultTable, UploadTargetField } from '../types'
@@ -242,6 +243,14 @@ export default function ItemDetailsPanel({
             ) : null}
           </Stack>
         ) : null}
+        <DebugMetadataButton
+          apiUrl={apiUrl}
+          token={token}
+          online={online}
+          hash={copyTargetHash}
+          instance={copyTargetInstance}
+          plugin={table.details?.target?.plugin}
+        />
       </Stack>
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '150px 1fr' }, rowGap: 1, columnGap: 2 }}>
         {table.details.fields.map((field) => (
