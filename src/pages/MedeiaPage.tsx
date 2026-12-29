@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { isConfiguredPlugin, isSearchPlugin, isUploadPlugin, resolveUploadScope, restoreSearchScope, type SearchScope } from '../lib/workbenchNavigation.ts'
+import { EMPTY_UPLOAD_FIELDS, UploadFieldsCache, resolveUploadTargetValues, uploadFieldsKey } from '../lib/uploadFieldsCache.ts'
 import {
   Alert,
   Box,
@@ -186,9 +188,10 @@ export default function MedeiaPage() {
   const [stagingUpload, setStagingUpload] = useState(false)
   const [uploadingSelected, setUploadingSelected] = useState(false)
   const [uploadTags, setUploadTags] = useState('')
-  const [uploadTargetFields, setUploadTargetFields] = useState<UploadTargetField[]>([])
-  const [uploadTargetValues, setUploadTargetValues] = useState<Record<string, string>>({})
-  const [uploadTargetsLoading, setUploadTargetsLoading] = useState(false)
+  const [uploadFieldsCache] = useState(() => new UploadFieldsCache())
+  const uploadFieldsCatalogRef = useRef(plugins)
+  const [uploadValueState, setUploadValueState] = useState<{ context: string; values: Record<string, string> }>({ context: '', values: {} })
+  const [savedSearchScope, setSavedSearchScope] = useState<SearchScope | null>(() => restoredSession?.savedSearchScope || null)
   const [probeTargetFields, setProbeTargetFields] = useState<UploadTargetField[]>([])
   const [probeTargetValues, setProbeTargetValues] = useState<Record<string, string>>({})
   const [probeTargetsLoading, setProbeTargetsLoading] = useState(false)
@@ -428,48 +431,65 @@ export default function MedeiaPage() {
   const allStagedSelected = stagedSelectable.length > 0 && stagedSelectedCount === stagedSelectable.length
   const someStagedSelected = stagedSelectedCount > 0 && !allStagedSelected
 
-  useEffect(() => {
-    if (action !== 'add' || !online || !plugin) {
-      setUploadTargetFields([])
-      setUploadTargetValues({})
-      setUploadTargetsLoading(false)
-      return
-    }
-    const controller = new AbortController()
-    let cancelled = false
-    setUploadTargetsLoading(true)
-    const params = new URLSearchParams({ plugin, instance: instance === '*' ? '' : instance })
-    fetch(`${apiUrl.replace(/\/+$/, '')}/upload/fields?${params.toString()}`, {
-      headers: authHeaders(token),
-      signal: controller.signal,
+  // Prefetch the destination that opening Upload will select, so its first render
+  // can show the final fields instead of a temporary loading panel.
+  const upcomingUploadScope = action === 'add'
+    ? { plugin, instance, changedPlugin: false }
+    : resolveUploadScope({ plugin, instance }, plugins, defaultStore)
+  const uploadFieldsTarget = {
+    apiUrl,
+    token,
+    plugin: upcomingUploadScope.plugin,
+    instance: upcomingUploadScope.instance,
+  }
+  const uploadFieldsEnabled = Boolean(online && plugins.length && uploadFieldsTarget.plugin)
+  const uploadFieldsEntry = useSyncExternalStore(
+    uploadFieldsCache.subscribe,
+    () => uploadFieldsCache.get(uploadFieldsTarget),
+  )
+  const activeUploadFields = action === 'add' && uploadFieldsEnabled
+  const uploadTargetFields = activeUploadFields && uploadFieldsEntry ? uploadFieldsEntry.fields : EMPTY_UPLOAD_FIELDS
+  const uploadTargetsLoading = activeUploadFields && (!uploadFieldsEntry || uploadFieldsEntry.status === 'loading')
+  const uploadValueContext = activeUploadFields ? uploadFieldsKey(uploadFieldsTarget) : ''
+  const uploadTargetValues = useMemo(
+    () => activeUploadFields
+      ? resolveUploadTargetValues(uploadTargetFields, uploadValueState.context === uploadValueContext ? uploadValueState.values : {})
+      : {},
+    [activeUploadFields, uploadTargetFields, uploadValueState, uploadValueContext],
+  )
+  if (uploadValueState.context !== uploadValueContext) {
+    // Preserve matching values when changing destinations within Upload, as before.
+    // Leaving Upload resets the values for the next visit.
+    const previous = uploadValueState.context && uploadValueContext ? uploadValueState.values : {}
+    setUploadValueState({ context: uploadValueContext, values: previous })
+  }
+  const setUploadTargetValues: React.Dispatch<React.SetStateAction<Record<string, string>>> = (update) => {
+    setUploadValueState((prev) => {
+      const previous = resolveUploadTargetValues(
+        uploadTargetFields,
+        prev.context === uploadValueContext ? prev.values : {},
+      )
+      return {
+        context: uploadValueContext,
+        values: typeof update === 'function' ? update(previous) : update,
+      }
     })
-      .then(async (response) => {
-        const data = await response.json().catch(() => ({}))
-        if (!response.ok || data.ok === false) throw new Error(data.error || 'Could not load upload destination fields.')
-        const fields: UploadTargetField[] = Array.isArray(data.fields) ? data.fields : []
-        if (cancelled) return
-        setUploadTargetFields(fields)
-        setUploadTargetValues((prev) => {
-          const next: Record<string, string> = {}
-          for (const field of fields) {
-            next[field.key] = prev[field.key] ?? (field.default === undefined || field.default === null ? '' : String(field.default))
-          }
-          return next
-        })
-      })
-      .catch((err) => {
-        if (cancelled || (err instanceof DOMException && err.name === 'AbortError')) return
-        setUploadTargetFields([])
-        setUploadTargetValues({})
-      })
-      .finally(() => {
-        if (!cancelled) setUploadTargetsLoading(false)
-      })
-    return () => {
-      cancelled = true
-      controller.abort()
+  }
+
+  const uploadFieldsPlugin = uploadFieldsTarget.plugin
+  const uploadFieldsInstance = uploadFieldsTarget.instance
+  useEffect(() => {
+    if (uploadFieldsCatalogRef.current !== plugins) {
+      uploadFieldsCatalogRef.current = plugins
+      uploadFieldsCache.invalidate()
     }
-  }, [action, plugin, instance, online, apiUrl, token])
+    if (!uploadFieldsEnabled) return
+    void uploadFieldsCache.load(
+      { apiUrl, token, plugin: uploadFieldsPlugin, instance: uploadFieldsInstance },
+      // Refresh silently when visiting Upload without replacing cached fields with a loading panel.
+      { refresh: action === 'add' },
+    )
+  }, [action, uploadFieldsEnabled, uploadFieldsPlugin, uploadFieldsInstance, apiUrl, token, plugins, uploadFieldsCache])
 
   useEffect(() => {
     if (!probe || !online || !probePlugin) {
@@ -709,7 +729,8 @@ export default function MedeiaPage() {
       Object.entries(selectedRowsByMode).map(([mode, rows]) => [mode, Array.from(rows)]),
     ),
     detailsBackByMode,
-  }), [page, action, plugin, instance, query, querySpecials, url, lastSearchCommand, tablesByMode, selectedRowsByMode, detailsBackByMode])
+    ...(savedSearchScope ? { savedSearchScope } : {}),
+  }), [page, action, plugin, instance, query, querySpecials, url, lastSearchCommand, tablesByMode, selectedRowsByMode, detailsBackByMode, savedSearchScope])
   const sessionSnapshotRef = useRef(sessionSnapshot)
   sessionSnapshotRef.current = sessionSnapshot
   const pendingRestoredSearchRef = useRef(shouldRerunRestoredSearch(restoredSession))
@@ -814,18 +835,6 @@ export default function MedeiaPage() {
 
   function instancesFor(name: string) {
     return plugins.find((item) => item.name === name)?.instances || []
-  }
-
-  function isUploadPlugin(item: PluginInfo) {
-    return item.supports_upload ?? (item.cmdlets || []).includes('add-file')
-  }
-
-  function isSearchPlugin(item: PluginInfo) {
-    return item.supports_search ?? (item.cmdlets || []).includes('search-file')
-  }
-
-  function isConfiguredPlugin(item: PluginInfo) {
-    return item.configured !== false && item.available !== false
   }
 
   const uploadPlugins = plugins.filter((item) => isUploadPlugin(item) && isConfiguredPlugin(item))
@@ -2220,35 +2229,49 @@ export default function MedeiaPage() {
       closeJobs()
     }
   }, [setTable, closeJobs])
+  function rememberSearchScope() {
+    if (action === 'search') {
+      setSavedSearchScope({ plugin, instance, querySpecials: { ...querySpecials } })
+    }
+  }
+
   function handleNavChange(value: string) {
     if (value === 'advanced') {
       setPage('advanced')
       return
     }
+    if (value !== action) rememberSearchScope()
     setPage('workbench')
     setAction(value)
     if (value === 'search') {
-      const current = plugins.find((item) => item.name === plugin)
-      if (!current || !isSearchPlugin(current) || !isConfiguredPlugin(current)) {
-        const preferred = searchPlugins.find((item) => item.name === defaultStore) || searchPlugins[0]
-        if (preferred) {
-          setPlugin(preferred.name)
-          setQuerySpecials({})
-          setInstance(preferred.instances?.length ? '*' : '')
+      const restored = action !== 'search' ? restoreSearchScope(savedSearchScope, plugins) : null
+      if (restored) {
+        setPlugin(restored.plugin)
+        setInstance(restored.instance)
+        setQuerySpecials(restored.querySpecials)
+      } else {
+        const current = plugins.find((item) => item.name === plugin)
+        if (!current || !isSearchPlugin(current) || !isConfiguredPlugin(current)) {
+          const preferred = searchPlugins.find((item) => item.name === defaultStore) || searchPlugins[0]
+          if (preferred) {
+            setPlugin(preferred.name)
+            setQuerySpecials({})
+            setInstance(preferred.instances?.length ? '*' : '')
+          }
         }
       }
     }
     if (value === 'add') {
-      const current = plugins.find((item) => item.name === plugin)
-      if (!current || !isUploadPlugin(current) || !isConfiguredPlugin(current)) {
-        const preferred = uploadPlugins.find((item) => item.name === defaultStore) || uploadPlugins[0]
-        if (preferred) {
-          setPlugin(preferred.name)
-          setInstance(preferred.instances?.[0] || '')
-          setQuerySpecials({})
-        }
+      const destination = resolveUploadScope({ plugin, instance }, plugins, defaultStore)
+      if (destination.changedPlugin) {
+        setPlugin(destination.plugin)
+        setInstance(destination.instance)
+        setQuerySpecials({})
       } else if (instance === '*') {
-        setInstance(instancesFor(plugin)[0] || '')
+        const current = plugins.find((item) => item.name === plugin)
+        if (current && isUploadPlugin(current) && isConfiguredPlugin(current)) {
+          setInstance(destination.instance)
+        }
       }
     }
     if (value !== 'add') {
@@ -2371,6 +2394,7 @@ export default function MedeiaPage() {
           uploadTargetsLoading={uploadTargetsLoading}
           chooseScope={chooseScope}
           onDetectUrlProbe={(value) => {
+            rememberSearchScope()
             setAction('probe')
             setQuery('')
             setUrl(value)

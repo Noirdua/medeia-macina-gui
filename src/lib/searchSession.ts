@@ -1,5 +1,6 @@
 import type { ResultTable } from '../types'
 import { sanitizeDetailsBack, type DetailsBackByMode } from './detailsBack.ts'
+import type { SearchScope } from './workbenchNavigation.ts'
 
 /**
  * Keeps the active workbench view (search query, source, result tables, selection)
@@ -36,6 +37,8 @@ export type SearchSessionSnapshot = {
   selectedRowsByMode: Record<string, number[]>
   /** Tables to return to from item details, per workbench mode. */
   detailsBackByMode?: DetailsBackByMode
+  /** Search scope saved when leaving Search for another workbench tab. */
+  savedSearchScope?: SearchScope
   /** True when the result tables were too large for sessionStorage and were dropped. */
   resultsOmitted?: boolean
 }
@@ -108,6 +111,17 @@ export function normalizeSearchSession(value: unknown): SearchSessionSnapshot | 
     tablesByMode: sanitizeTables(value.tablesByMode),
     selectedRowsByMode: sanitizeSelection(value.selectedRowsByMode),
     ...(value.detailsBackByMode !== undefined ? { detailsBackByMode: sanitizeDetailsBack(value.detailsBackByMode) } : {}),
+    ...(isRecord(value.savedSearchScope)
+      && typeof value.savedSearchScope.plugin === 'string'
+      && typeof value.savedSearchScope.instance === 'string'
+      ? {
+          savedSearchScope: {
+            plugin: value.savedSearchScope.plugin,
+            instance: value.savedSearchScope.instance,
+            querySpecials: sanitizeSpecials(value.savedSearchScope.querySpecials),
+          },
+        }
+      : {}),
     resultsOmitted: value.resultsOmitted === true,
   }
 }
