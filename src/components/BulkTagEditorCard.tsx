@@ -16,8 +16,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material'
-import EditNoteIcon from '@mui/icons-material/EditNote'
-import PreviewIcon from '@mui/icons-material/Preview'
+import { EditNote as EditNoteIcon, Preview as PreviewIcon } from '@mui/icons-material'
 import {
   bulkApplyLabel,
   bulkEditTags,
