@@ -31,18 +31,15 @@ const DEFAULT_VIEWPORT_HEIGHT = 560
 const HEADER_HEIGHT_PX = 38
 const ROW_HEIGHT_ESTIMATE_PX = 76
 /**
- * Phone layout (table-layout: fixed): Size and Ext stay narrow on one line; Title and Tag share
- * the remaining width and wrap long tokens instead of widening the table.
+ * Phone layout (table-layout: fixed): Tag keeps a fixed width; Title takes
+ * the remaining width and wraps long tokens instead of widening the table.
  */
-function compactCellSx(column: unknown) {
-  const kind = essentialColumnKind(column)
-  if (kind === 'size') return { whiteSpace: 'nowrap' as const, px: 0.5 }
-  if (kind === 'extension') return { whiteSpace: 'nowrap' as const, px: 0.5 }
+function compactCellSx() {
   // Prefer breaking at spaces/commas; only split a token when it cannot fit on its own line.
   return { wordBreak: 'normal' as const, overflowWrap: 'break-word' as const }
 }
 
-/** Phone layout: column widths for the fixed-layout table (Title/Tag share what is left). */
+/** Phone layout: column widths for the fixed-layout table (Title takes what is left). */
 const COMPACT_CHECKBOX_WIDTH = 34
 const COMPACT_ACTION_WIDTH = 32
 /** Tag column: fits a typical "author:manly" token at 13px without splitting it (375px phones). */
@@ -160,7 +157,7 @@ const ResultTableRow = memo(function ResultTableRow({
               position: 'relative',
               pr: copyText ? 3.5 : undefined,
               ...(compact ? { px: 0.5, fontSize: '0.8125rem' } : {}),
-              ...(compact ? compactCellSx(columns[cellIndex]) : {}),
+              ...(compact ? compactCellSx() : {}),
               userSelect: 'text',
               WebkitUserSelect: 'text',
               '&:hover .result-cell-copy': { opacity: 1 },
@@ -283,7 +280,7 @@ function ResultTablePanel({
   renderCellValue,
 }: Props) {
   const theme = useTheme()
-  // Phones (MUI sm and below): show only Title, Tags, Size and Extension.
+  // Phones (below MUI sm): show only Title and Tags.
   const compact = useMediaQuery(theme.breakpoints.down('sm'))
   const visibleColumns = useMemo(
     () => visibleColumnIndices(table.columns, compact),
@@ -442,7 +439,7 @@ function ResultTablePanel({
             {rowSelectable ? <col style={{ width: COMPACT_CHECKBOX_WIDTH }} /> : null}
             {visibleColumns.map((columnIndex) => {
               const kind = essentialColumnKind(table.columns[columnIndex])
-              const width = kind === 'size' ? 56 : kind === 'extension' ? 40 : kind === 'tags' ? COMPACT_TAGS_WIDTH : undefined
+              const width = kind === 'tags' ? COMPACT_TAGS_WIDTH : undefined
               return <col key={columnIndex} style={width ? { width } : undefined} />
             })}
             <col style={{ width: COMPACT_ACTION_WIDTH }} />
@@ -464,7 +461,7 @@ function ResultTablePanel({
               </TableCell>
             ) : null}
             {visibleColumns.map((columnIndex) => (
-              <TableCell key={columnIndex} sx={compact ? { px: 0.5, ...compactCellSx(table.columns[columnIndex]) } : undefined}>{table.columns[columnIndex]}</TableCell>
+              <TableCell key={columnIndex} sx={compact ? { px: 0.5, ...compactCellSx() } : undefined}>{table.columns[columnIndex]}</TableCell>
             ))}
             <TableCell align="right" sx={compact ? { width: COMPACT_ACTION_WIDTH, px: 0 } : undefined} />
           </TableRow>

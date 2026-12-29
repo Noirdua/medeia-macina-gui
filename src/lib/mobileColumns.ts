@@ -2,25 +2,23 @@
  * Pick which result-table columns to show on a phone.
  *
  * Columns come from the API's table payload, so names vary by plugin
- * ("Tag"/"Tags", "Ext"/"Extension", "Size"/"File size", "Title"/"Name").
- * On small screens only the essentials are shown: Title, Tags, Size and
- * Extension, in the order the API returned them. Tables that have none of
+ * ("Tag"/"Tags", "Title"/"Name").
+ * On small screens only the essentials are shown: Title and Tags,
+ * in the order the API returned them. Tables that have none of
  * those columns (for example a non-file listing) fall back to their first
- * few columns so the table is never empty.
+ * two columns so the table is never empty.
  */
 
-export type EssentialColumn = 'title' | 'tags' | 'size' | 'extension'
+export type EssentialColumn = 'title' | 'tags'
 
-export const MOBILE_FALLBACK_COLUMN_COUNT = 4
+export const MOBILE_FALLBACK_COLUMN_COUNT = 2
 
 const ALIASES: Record<EssentialColumn, readonly string[]> = {
   title: ['title', 'name', 'filename', 'file name', 'file'],
   tags: ['tag', 'tags'],
-  size: ['size', 'filesize', 'file size', 'size bytes', 'bytes'],
-  extension: ['ext', 'extension', 'file extension', 'file ext', 'filetype', 'file type'],
 }
 
-const KINDS: readonly EssentialColumn[] = ['title', 'tags', 'size', 'extension']
+const KINDS: readonly EssentialColumn[] = ['title', 'tags']
 
 /** Lowercase, drop namespace prefixes ("file:size"), and normalise separators. */
 export function normalizeColumnName(name: unknown): string {
