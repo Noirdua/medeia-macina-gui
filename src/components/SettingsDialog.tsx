@@ -145,7 +145,14 @@ export default function SettingsDialog({
             placeholder="http://host:8765"
             value={draftUrl}
             onChange={(event) => setDraftUrl(event.target.value)}
-            helperText="Medeia API plugin address, default port 8765."
+            helperText="Medeia API address, default port 8765. On a phone, use the API computer's Tailscale or LAN IP, not localhost."
+            inputProps={{
+              inputMode: 'url',
+              autoCapitalize: 'none',
+              autoCorrect: 'off',
+              spellCheck: false,
+              autoComplete: 'url',
+            }}
             fullWidth
           />
           <TextField
@@ -154,6 +161,7 @@ export default function SettingsDialog({
             value={draftToken}
             onChange={(event) => setDraftToken(event.target.value)}
             helperText="This browser's X-Medeia-Token. Use Update server token to change what the API requires; it applies immediately."
+            inputProps={{ autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false }}
             fullWidth
           />
           {error ? <Alert severity="error">{error}</Alert> : null}

@@ -76,6 +76,7 @@ import {
   resultTable,
 } from '../lib/api'
 import { hasActiveTextSelection } from '../lib/api'
+import { ApiResponseError, diagnoseConnectionError, normalizeApiUrl } from '../lib/connection'
 import type {
   ActionInfo,
   CommandInfo,
@@ -601,20 +602,30 @@ export default function MedeiaPage() {
     }
   }, [online, apiUrl, token, table, job?.job_id, job?.status])
 
-  async function refresh(base = apiUrl, tokenOverride = token) {
+  async function refresh(base = apiUrl, tokenOverride = token, signal?: AbortSignal) {
     const response = await fetch(`${base.replace(/\/+$/, '')}/status`, {
       headers: authHeaders(tokenOverride),
+      ...(signal ? { signal } : {}),
     })
-    const data = await response.json().catch(() => ({}))
-    if (!response.ok || data.ok === false) throw new Error(data.error || 'API is not reachable')
+    let invalidStatus = false
+    const data = await response.json().catch(() => { invalidStatus = true; return {} })
+    if (signal?.aborted) throw new DOMException('Connection timed out', 'AbortError')
+    if (!response.ok || data.ok === false) {
+      throw new ApiResponseError(response.status, data.error || (response.ok ? 'API is not reachable' : 'Request failed (' + response.status + ')'))
+    }
+    if (signal && (invalidStatus || !data || typeof data !== 'object' || data.ok !== true)) {
+      throw new Error('The server at ' + base + ' responded, but it does not appear to be the Medeia API. Check the address and port (the API default is 8765).')
+    }
     setOnline(true)
     setAuthRequired(Boolean(data.auth))
     setVersions(data.versions && typeof data.versions === 'object' ? data.versions : {})
     const catalogResponse = await fetch(`${base.replace(/\/+$/, '')}/catalog`, {
       headers: authHeaders(tokenOverride),
+      ...(signal ? { signal } : {}),
     })
     const catalog = await catalogResponse.json().catch(() => ({}))
-    if (!catalogResponse.ok) throw new Error(catalog.error || 'Could not load catalog')
+    if (signal?.aborted) throw new DOMException('Connection timed out', 'AbortError')
+    if (!catalogResponse.ok) throw new ApiResponseError(catalogResponse.status, catalog.error || 'Could not load catalog')
     const pluginList: PluginInfo[] = Array.isArray(catalog.plugins) ? catalog.plugins : []
     const catalogDefaultStore = String(catalog.default_store || '').trim() || 'hydrusnetwork'
     setDefaultStore(catalogDefaultStore)
@@ -786,17 +797,25 @@ export default function MedeiaPage() {
   }, [])
 
   async function connectToApi(nextUrl: string, nextToken: string) {
-    const base = nextUrl.replace(/\/+$/, '')
+    const base = normalizeApiUrl(nextUrl)
+    const cleanToken = nextToken.trim()
+    if (Array.from(cleanToken).some((ch) => ch.charCodeAt(0) > 255 || ch === '\n' || ch === '\r')) {
+      throw new Error('The token contains invalid characters. Copy the current API token and enter it again.')
+    }
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => controller.abort(), 15000)
     try {
-      await refresh(base, nextToken)
+      await refresh(base, cleanToken, controller.signal)
     } catch (err) {
       setOnline(false)
-      throw err
+      throw await diagnoseConnectionError(err, base, window.location)
+    } finally {
+      window.clearTimeout(timer)
     }
     localStorage.setItem(STORAGE_URL_KEY, base)
-    localStorage.setItem(STORAGE_TOKEN_KEY, nextToken)
+    localStorage.setItem(STORAGE_TOKEN_KEY, cleanToken)
     setApiUrl(base)
-    setToken(nextToken)
+    setToken(cleanToken)
   }
 
   async function updateServerToken(nextToken: string) {
