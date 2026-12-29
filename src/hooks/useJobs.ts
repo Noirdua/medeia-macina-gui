@@ -7,7 +7,7 @@ type Options = {
   online: boolean
   apiUrl: string
   token: string
-  onCompletedResult: (result: ResultPayload) => void
+  onCompletedResult: (result: ResultPayload, jobId?: string) => void
   onFailed: (message: string) => void
 }
 
@@ -155,7 +155,7 @@ export default function useJobs({ online, apiUrl, token, onCompletedResult, onFa
                 setJobDetail((prev) => (jobSnapshotEqual(prev, detail) ? prev : detail))
               }
               if (detail.status === 'completed' && detail.result) {
-                completedRef.current(detail.result)
+                completedRef.current(detail.result, latestId)
               }
               if (detail.status === 'failed') {
                 const prefix = detail.number ? `Job #${detail.number}: ` : ''

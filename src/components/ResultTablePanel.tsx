@@ -340,6 +340,7 @@ function ResultTablePanel({
     <TableContainer
       ref={containerRef}
       component={Paper}
+      data-result-table=""
       variant="outlined"
       onScroll={shouldWindow ? handleScroll : undefined}
       sx={{ maxHeight: '65vh', overflow: 'auto' }}

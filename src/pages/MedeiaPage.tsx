@@ -40,6 +40,16 @@ import {
   saveSearchSession,
   shouldRerunRestoredSearch,
 } from '../lib/searchSession'
+import {
+  isDetailsView,
+  isSearchCommand,
+  pushReturnPoint,
+  restoreDetailsOrigin,
+  shouldRememberOrigin,
+  type DetailsBackByMode,
+  type DetailsReturnPoint,
+} from '../lib/detailsBack'
+import { ArrowBack as ArrowBackIcon } from '@mui/icons-material'
 import MpvMediaLink, { type PlaybackMeta } from '../components/MpvMediaLink'
 import TopNav from '../components/TopNav'
 import useJobs from '../hooks/useJobs'
@@ -285,6 +295,49 @@ export default function MedeiaPage() {
   }, [setScopedMessage])
   const [historyAvailability, setHistoryAvailability] = useState({ previous: false, next: false })
 
+  // Keep the exact table (page, query, selection, scroll) from which each detail
+  // view was opened. The API reports no history for overlay-style item details.
+  const [detailsBackByMode, setDetailsBackByMode] = useState<DetailsBackByMode>(() => restoredSession?.detailsBackByMode || {})
+  const detailsBackRef = useRef(detailsBackByMode)
+  const writeDetailsBack = useCallback((mode: string, stack: DetailsReturnPoint[]) => {
+    const current = detailsBackRef.current
+    if (!stack.length && !current[mode]?.length) return
+    const next = { ...current }
+    if (stack.length) next[mode] = stack
+    else delete next[mode]
+    detailsBackRef.current = next
+    setDetailsBackByMode(next)
+  }, [])
+  const navigationContextRef = useRef({ tablesByMode, selectedRowsByMode, query, querySpecials, lastSearchCommand })
+  navigationContextRef.current = { tablesByMode, selectedRowsByMode, query, querySpecials, lastSearchCommand }
+  const pendingRowSelectionRef = useRef<{ jobId: string; mode: string; view?: string; origin: DetailsReturnPoint } | null>(null)
+  const preservedSelectionsRef = useRef<Record<string, { table: ResultTable; rows: number[] }>>({})
+  const pendingScrollRestoreRef = useRef<{ table: ResultTable; scrollTop: number; windowScrollY: number } | null>(null)
+  const detailsBackLockRef = useRef(false)
+  const skipDetailsPopRef = useRef(false)
+
+  const captureReturnPoint = useCallback((mode: string): DetailsReturnPoint | null => {
+    const context = navigationContextRef.current
+    const previous = context.tablesByMode[mode]
+    if (!previous) return null
+    const container = document.querySelector<HTMLElement>('[data-result-table]')
+    return {
+      table: previous,
+      selectedRows: Array.from(context.selectedRowsByMode[mode] || []),
+      query: context.query,
+      querySpecials: { ...context.querySpecials },
+      lastSearchCommand: mode === 'search' ? context.lastSearchCommand : '',
+      scrollTop: container?.scrollTop || 0,
+      windowScrollY: window.scrollY || 0,
+    }
+  }, [])
+
+  const rememberReturnPoint = useCallback((mode: string, view: string | undefined, origin: DetailsReturnPoint | null, next: ResultTable) => {
+    if (!origin || !shouldRememberOrigin(view, next)) return
+    const point = view === 'browse' ? { ...origin, browsed: true } : origin
+    writeDetailsBack(mode, pushReturnPoint(detailsBackRef.current[mode], point))
+  }, [writeDetailsBack])
+
   const {
     job,
     setJob,
@@ -303,7 +356,18 @@ export default function MedeiaPage() {
     online,
     apiUrl,
     token,
-    onCompletedResult: (result) => setTable(resultTable(result)),
+    onCompletedResult: (result, jobId) => {
+      const next = resultTable(result)
+      const pending = pendingRowSelectionRef.current
+      if (pending && pending.jobId === jobId) {
+        pendingRowSelectionRef.current = null
+        rememberReturnPoint(pending.mode, pending.view, pending.origin, next)
+        setTable(next, pending.mode)
+        return
+      }
+      pendingRowSelectionRef.current = null
+      setTable(next)
+    },
     onFailed: (message) => setError(message),
   })
 
@@ -608,10 +672,20 @@ export default function MedeiaPage() {
     const changedModes = Array.from(new Set([...Object.keys(previous), ...Object.keys(tablesByMode)]))
       .filter((mode) => (previous[mode] ?? null) !== (tablesByMode[mode] ?? null))
     if (!changedModes.length) return
+    // Capture restored selections outside the updater: StrictMode may invoke updaters twice.
+    const preserved = { ...preservedSelectionsRef.current }
+    for (const mode of changedModes) delete preservedSelectionsRef.current[mode]
     // Clear row selection only for the mode whose table was replaced, not when switching modes.
     setSelectedRowsByMode((prev) => {
       let next = prev
       for (const mode of changedModes) {
+        const restored = preserved[mode]
+        if (restored) {
+          if (restored.table === tablesByMode[mode]) {
+            next = { ...next, [mode]: new Set(restored.rows) }
+            continue
+          }
+        }
         if (next[mode]?.size) next = { ...next, [mode]: new Set() }
       }
       return next
@@ -634,7 +708,8 @@ export default function MedeiaPage() {
     selectedRowsByMode: Object.fromEntries(
       Object.entries(selectedRowsByMode).map(([mode, rows]) => [mode, Array.from(rows)]),
     ),
-  }), [page, action, plugin, instance, query, querySpecials, url, lastSearchCommand, tablesByMode, selectedRowsByMode])
+    detailsBackByMode,
+  }), [page, action, plugin, instance, query, querySpecials, url, lastSearchCommand, tablesByMode, selectedRowsByMode, detailsBackByMode])
   const sessionSnapshotRef = useRef(sessionSnapshot)
   sessionSnapshotRef.current = sessionSnapshot
   const pendingRestoredSearchRef = useRef(shouldRerunRestoredSearch(restoredSession))
@@ -1031,6 +1106,7 @@ export default function MedeiaPage() {
     setSubmissionNotice('', 'probe')
     setBusy('probe')
     setError('', 'probe')
+    writeDetailsBack('probe', [])
     setTable(null, 'probe')
     try {
       const data = await postApi(apiUrl, '/probe', { url: probeUrl }, token)
@@ -1617,7 +1693,84 @@ export default function MedeiaPage() {
     }
   }, [job, pendingScrapeJobId])
 
+  const restoreReturnPoint = useCallback((mode: string, restored: ResultTable, rows: number[], point: DetailsReturnPoint) => {
+    preservedSelectionsRef.current[mode] = { table: restored, rows }
+    pendingScrollRestoreRef.current = { table: restored, scrollTop: point.scrollTop, windowScrollY: point.windowScrollY }
+    setTable(restored, mode)
+    setSelectedRowsByMode((prev) => ({ ...prev, [mode]: new Set(rows) }))
+    if (mode === 'search') {
+      setQuery(point.query)
+      setQuerySpecials(point.querySpecials)
+      setLastSearchCommand(point.lastSearchCommand)
+    }
+  }, [setTable])
+
+  const goBackFromDetails = useCallback(async (fromBrowser = false) => {
+    if (detailsBackLockRef.current) return
+    const mode = tableModeRef.current || 'search'
+    const stack = detailsBackRef.current[mode] || []
+    const point = stack[stack.length - 1]
+    detailsBackLockRef.current = true
+    setBusy('history')
+    setError('', messageScopeRef.current)
+    try {
+      if (point) {
+        const restored = await restoreDetailsOrigin(point, mode, {
+          online,
+          post: (path, body) => postApi(apiUrl, path, body, token),
+          normalize: resultTable,
+        })
+        writeDetailsBack(mode, (detailsBackRef.current[mode] || []).slice(0, -1))
+        restoreReturnPoint(mode, restored.table, restored.selectedRows, point)
+      } else {
+        // Details saved by an older version have no local return point.
+        let restored: ResultTable | null = null
+        if (online) {
+          try {
+            const data = await postApi(apiUrl, '/history', { direction: 'previous' }, token)
+            if (data.found) {
+              const candidate = resultTable(data)
+              if (candidate.columns.length || (!isDetailsView(candidate) && !isSearchCommand(navigationContextRef.current.lastSearchCommand))) {
+                restored = candidate
+              }
+            }
+          } catch {
+            // Fall back to the last search.
+          }
+          const command = navigationContextRef.current.lastSearchCommand
+          if (!restored && mode === 'search' && isSearchCommand(command)) {
+            restored = resultTable(await postApi(apiUrl, '/search', { command }, token))
+          }
+        }
+        if (!restored) {
+          setError('No previous result table.', messageScopeRef.current)
+          return
+        }
+        setTable(restored, mode)
+      }
+      if (!fromBrowser) {
+        const state = window.history.state
+        const depth = (detailsBackRef.current[mode] || []).length
+        if (state && state.medeiaDetailsMode === mode && typeof state.medeiaDetailsDepth === 'number' && state.medeiaDetailsDepth > depth) {
+          skipDetailsPopRef.current = true
+          window.history.back()
+        }
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err), messageScopeRef.current)
+    } finally {
+      detailsBackLockRef.current = false
+      setBusy('')
+    }
+  }, [apiUrl, token, online, setError, setTable, writeDetailsBack, restoreReturnPoint])
+
   const navigateHistory = useCallback(async (direction: 'previous' | 'next') => {
+    const mode = tableModeRef.current || 'search'
+    if (direction === 'previous' && detailsBackRef.current[mode]?.length) {
+      await goBackFromDetails()
+      return
+    }
+    const origin = direction === 'next' ? captureReturnPoint(mode) : null
     setBusy('history')
     setError('')
     try {
@@ -1630,30 +1783,39 @@ export default function MedeiaPage() {
         setError(direction === 'previous' ? 'No previous result table.' : 'No forward history available.')
         return
       }
-      setTable(resultTable(data))
+      const next = resultTable(data)
+      if (origin) rememberReturnPoint(mode, undefined, origin, next)
+      setTable(next, mode)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
       setBusy('')
     }
-  }, [apiUrl, token, setError, setTable])
+  }, [apiUrl, token, setError, setTable, goBackFromDetails, captureReturnPoint, rememberReturnPoint])
 
   const selectRow = useCallback(async (index: number) => {
+    const mode = tableModeRef.current || 'search'
+    const view = navigationContextRef.current.tablesByMode[mode]?.actions?.[index - 1]?.view
+    const origin = captureReturnPoint(mode)
+    pendingRowSelectionRef.current = null
     setBusy('run')
     setError('')
     try {
       const data = await postApi(apiUrl, '/select', { index }, token)
       if (data.job_id) {
+        if (origin) pendingRowSelectionRef.current = { jobId: String(data.job_id), mode, view, origin }
         registerJob(data as JobSnapshot)
         return
       }
-      setTable(resultTable(data))
+      const next = resultTable(data)
+      rememberReturnPoint(mode, view, origin, next)
+      setTable(next, mode)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
       setBusy('')
     }
-  }, [apiUrl, token, registerJob])
+  }, [apiUrl, token, registerJob, setError, setTable, captureReturnPoint, rememberReturnPoint])
 
   const builderInfo = commands.find((item) => item.name === builderName) || null
   const builderArgs = (builderInfo?.args || []).filter((arg) => !arg.query_only)
@@ -1713,6 +1875,8 @@ export default function MedeiaPage() {
       if (directSearch) {
         const data = await postApi(apiUrl, '/search', { command: finalCommand }, token)
         setLastSearchCommand(finalCommand)
+        writeDetailsBack('search', [])
+        pendingRowSelectionRef.current = null
         setTable(resultTable(data), 'search')
         return
       }
@@ -1747,6 +1911,7 @@ export default function MedeiaPage() {
         const data = await postApi(apiUrl, '/search', { command: nextCmd }, token)
         clearSelection()
         setLastSearchCommand(nextCmd)
+        writeDetailsBack('search', [])
         setTable(resultTable(data), 'search')
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err), 'search')
@@ -1754,7 +1919,7 @@ export default function MedeiaPage() {
         setBusy('')
       }
     })()
-  }, [lastSearchCommand, action, apiUrl, token, clearSelection, setTable, setError])
+  }, [lastSearchCommand, action, apiUrl, token, clearSelection, setTable, setError, writeDetailsBack])
 
   const probeRows = useMemo<string[][]>(() => (probe ? [
     ['Title', probe.title],
@@ -1938,11 +2103,107 @@ export default function MedeiaPage() {
     () => jobs.filter((item) => item.status === 'queued' || item.status === 'running').length,
     [jobs],
   )
+  // Restore the table's scroll position after returning from details.
+  useEffect(() => {
+    const pending = pendingScrollRestoreRef.current
+    if (!pending || !Object.values(tablesByMode).some((item) => item === pending.table)) return
+    pendingScrollRestoreRef.current = null
+    const apply = () => {
+      const container = document.querySelector<HTMLElement>('[data-result-table]')
+      if (container) {
+        container.scrollTop = pending.scrollTop
+        container.dispatchEvent(new Event('scroll'))
+      }
+      window.scrollTo({ top: pending.windowScrollY })
+    }
+    apply()
+    const frame = window.requestAnimationFrame(apply)
+    return () => window.cancelAnimationFrame(frame)
+  }, [tablesByMode])
+
+  const detailsBackStack = detailsBackByMode[action] || []
+  const topReturnPoint = detailsBackStack[detailsBackStack.length - 1]
+  const currentIsDetails = isDetailsView(table)
+  const legacyDetails = Boolean(
+    !topReturnPoint && table && currentIsDetails && !table.columns.length
+    && (historyAvailability.previous || (action === 'search' && isSearchCommand(lastSearchCommand))),
+  )
+  const showDetailsBack = Boolean(
+    table && (
+      (topReturnPoint && (currentIsDetails || topReturnPoint.browsed || !table.columns.length))
+      || legacyDetails
+    )
+  )
+
+  // Give opened details a browser-history entry so the browser's Back button
+  // returns to the results instead of leaving the GUI.
+  const browserDetailsRef = useRef<DetailsBackByMode>(restoredSession?.detailsBackByMode || {})
+  const browserHistoryStateRef = useRef<any>(typeof window !== 'undefined' ? window.history.state : null)
+  useEffect(() => {
+    const previous = browserDetailsRef.current
+    browserDetailsRef.current = detailsBackByMode
+    for (const [mode, stack] of Object.entries(detailsBackByMode)) {
+      if (stack.length > (previous[mode]?.length || 0)) {
+        const state = window.history.state
+        const base = state && typeof state === 'object' ? state : {}
+        const index = typeof base.medeiaHistoryIndex === 'number' ? base.medeiaHistoryIndex : 0
+        const next = { ...base, medeiaDetailsMode: mode, medeiaDetailsDepth: stack.length, medeiaHistoryIndex: index + 1 }
+        window.history.pushState(next, '')
+        browserHistoryStateRef.current = next
+      }
+    }
+  }, [detailsBackByMode])
+
+  const detailsNavigationRef = useRef({ goBackFromDetails, showDetailsBack, page, action, busy })
+  detailsNavigationRef.current = { goBackFromDetails, showDetailsBack, page, action, busy }
+  useEffect(() => {
+    const onPopState = (event: PopStateEvent) => {
+      const previous = browserHistoryStateRef.current
+      browserHistoryStateRef.current = event.state
+      if (skipDetailsPopRef.current) {
+        skipDetailsPopRef.current = false
+        return
+      }
+      const current = detailsNavigationRef.current
+      const mode = tableModeRef.current || 'search'
+      const stack = detailsBackRef.current[mode] || []
+      const depth = event.state && event.state.medeiaDetailsMode === mode ? Number(event.state.medeiaDetailsDepth || 0) : 0
+      const previousIndex = typeof previous?.medeiaHistoryIndex === 'number' ? previous.medeiaHistoryIndex : 0
+      const nextIndex = typeof event.state?.medeiaHistoryIndex === 'number' ? event.state.medeiaHistoryIndex : 0
+      if (nextIndex > previousIndex) return
+      // Earlier entries can still carry details markers after a new search,
+      // so use the direction of travel when the entries are indexed.
+      const wentBackFromDetails = previous?.medeiaDetailsMode === mode && nextIndex < previousIndex
+      if (stack.length && (wentBackFromDetails || depth < stack.length)) {
+        if (current.page !== 'workbench') return
+        void current.goBackFromDetails(true)
+      }
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      const current = detailsNavigationRef.current
+      if (!current.showDetailsBack || current.page !== 'workbench') return
+      if (current.busy === 'run' || current.busy === 'history' || current.busy === 'search') return
+      if (document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]')) return
+      const target = event.target as HTMLElement | null
+      if (target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return
+      event.preventDefault()
+      void current.goBackFromDetails()
+    }
+    window.addEventListener('popstate', onPopState)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('popstate', onPopState)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [])
+
   const handleSelectJob = useCallback((jobId: string) => { void loadJobDetail(jobId) }, [loadJobDetail])
   const handleLoadJobFiles = useCallback(async (selected: JobSnapshot) => {
     try {
       const data = await postApi(apiUrl, '/jobs/load', { job_id: selected.job_id }, token)
       if (data.columns?.length) {
+        writeDetailsBack(tableModeRef.current || 'search', [])
         setTable(resultTable(data))
         closeJobs()
       } else {
@@ -1954,6 +2215,7 @@ export default function MedeiaPage() {
   }, [apiUrl, token, setTable, closeJobs, setError])
   const handleLoadJobResults = useCallback((selected: JobSnapshot) => {
     if (selected.result?.columns?.length) {
+      writeDetailsBack(tableModeRef.current || 'search', [])
       setTable(resultTable(selected.result))
       closeJobs()
     }
@@ -2196,10 +2458,24 @@ export default function MedeiaPage() {
               busy={busy}
               searching={action === 'probe' ? busy === 'probe' : action === 'search' ? busy === 'search' : false}
               loadingLabel={action === 'probe' ? 'Probing…' : 'Searching…'}
-              canGoPrevious={historyAvailability.previous}
+              canGoPrevious={historyAvailability.previous && !showDetailsBack}
               canGoNext={historyAvailability.next}
               navigateHistory={navigateHistory}
             />
+
+            {showDetailsBack ? (
+              <Box sx={{ mb: 1.5 }}>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<ArrowBackIcon />}
+                  onClick={() => void goBackFromDetails()}
+                  disabled={busy === 'history' || busy === 'run' || busy === 'search'}
+                >
+                  Back to results
+                </Button>
+              </Box>
+            ) : null}
 
             {hasDetails && table?.details ? (
               <ItemDetailsPanel

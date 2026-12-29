@@ -1,4 +1,5 @@
 import type { ResultTable } from '../types'
+import { sanitizeDetailsBack, type DetailsBackByMode } from './detailsBack.ts'
 
 /**
  * Keeps the active workbench view (search query, source, result tables, selection)
@@ -33,6 +34,8 @@ export type SearchSessionSnapshot = {
   lastSearchCommand: string
   tablesByMode: Record<string, ResultTable | null>
   selectedRowsByMode: Record<string, number[]>
+  /** Tables to return to from item details, per workbench mode. */
+  detailsBackByMode?: DetailsBackByMode
   /** True when the result tables were too large for sessionStorage and were dropped. */
   resultsOmitted?: boolean
 }
@@ -104,6 +107,7 @@ export function normalizeSearchSession(value: unknown): SearchSessionSnapshot | 
     lastSearchCommand: str(value.lastSearchCommand),
     tablesByMode: sanitizeTables(value.tablesByMode),
     selectedRowsByMode: sanitizeSelection(value.selectedRowsByMode),
+    ...(value.detailsBackByMode !== undefined ? { detailsBackByMode: sanitizeDetailsBack(value.detailsBackByMode) } : {}),
     resultsOmitted: value.resultsOmitted === true,
   }
 }
@@ -177,6 +181,7 @@ export function saveSearchSession(
       ...snapshot,
       tablesByMode: {},
       selectedRowsByMode: {},
+      ...(snapshot.detailsBackByMode !== undefined ? { detailsBackByMode: {} } : {}),
       resultsOmitted: true,
     }
     storage.setItem(SEARCH_SESSION_KEY, JSON.stringify(slim))
