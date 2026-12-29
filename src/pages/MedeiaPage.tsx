@@ -2657,6 +2657,7 @@ export default function MedeiaPage() {
                 pagination={tablePagination}
                 disabled={!online || busy === 'search'}
                 onPageChange={handlePageChange}
+                hideRangeOnMobile={typeof table.total === 'number' && Number.isFinite(table.total)}
               />
             ) : null}
 
