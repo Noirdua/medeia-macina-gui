@@ -11,6 +11,7 @@ import {
   TableRow,
 } from '@mui/material'
 import { alpha, useTheme } from '@mui/material/styles'
+import useMediaQuery from '@mui/material/useMediaQuery'
 import { formatBytes, hasActiveTextSelection } from '../lib/api'
 import { isDownloadableProbeRow, isSpecialProbeRow } from '../lib/probeSelection'
 import {
@@ -57,11 +58,20 @@ type RowProps = {
   checkboxRow: boolean
   selectable: boolean
   fileListMode: boolean
+  compact: boolean
   kindLabel: (kind?: string) => string
   onActivate: (row: ProbeFormatRow) => void
   selectedRowBg: string
   selectedRowHoverBg: string
 }
+
+/** Phone layout: narrow checkbox column ('&&' beats MUI's paddingCheckbox padding). */
+const compactProbeCheckboxSx = {
+  width: 36,
+  '&&': { px: 0 },
+  textAlign: 'center',
+  '& .MuiCheckbox-root, & .MuiRadio-root': { p: '5px' },
+} as const
 
 const cellSx = {
   height: PROBE_ROW_HEIGHT,
@@ -72,18 +82,23 @@ const cellSx = {
   maxWidth: 420,
 } as const
 
+/** Phone layout: small horizontal padding so Ext/Size are not eaten by MUI's 16px cell padding. */
+const compactProbeCellSx = { ...cellSx, px: 0.5 } as const
+
 const ProbeFormatTableRow = memo(function ProbeFormatTableRow({
   row,
   selected,
   checkboxRow,
   selectable,
   fileListMode,
+  compact,
   kindLabel,
   onActivate,
   selectedRowBg,
   selectedRowHoverBg,
 }: RowProps) {
   const label = row.label || row.id
+  const baseCellSx = compact ? compactProbeCellSx : cellSx
   return (
     <TableRow
       hover
@@ -96,7 +111,7 @@ const ProbeFormatTableRow = memo(function ProbeFormatTableRow({
         '&.Mui-selected:hover': { bgcolor: selectedRowHoverBg },
       }}
     >
-      <TableCell padding="checkbox" onClick={(event) => event.stopPropagation()} sx={{ height: PROBE_ROW_HEIGHT, py: 0 }}>
+      <TableCell padding="checkbox" onClick={(event) => event.stopPropagation()} sx={{ height: PROBE_ROW_HEIGHT, py: 0, ...(compact ? compactProbeCheckboxSx : {}) }}>
         {checkboxRow ? (
           <Checkbox
             size="small"
@@ -115,21 +130,21 @@ const ProbeFormatTableRow = memo(function ProbeFormatTableRow({
       </TableCell>
       {fileListMode ? (
         <>
-          <TableCell sx={{ ...cellSx, wordBreak: 'normal' }} title={label}>{label}</TableCell>
-          <TableCell sx={cellSx}>{row.format || row.type_label || kindLabel(row.kind)}</TableCell>
-          <TableCell sx={cellSx}>{row.ext || '—'}</TableCell>
-          <TableCell sx={cellSx}>{row.id === '__borrow__' ? '—' : formatProbeSize(row)}</TableCell>
-          <TableCell sx={cellSx}>{row.source}</TableCell>
+          <TableCell sx={{ ...baseCellSx, wordBreak: 'normal' }} title={label}>{label}</TableCell>
+          <TableCell sx={baseCellSx}>{row.format || row.type_label || kindLabel(row.kind)}</TableCell>
+          <TableCell sx={baseCellSx}>{row.ext || '—'}</TableCell>
+          <TableCell sx={baseCellSx}>{row.id === '__borrow__' ? '—' : formatProbeSize(row)}</TableCell>
+          {compact ? null : <TableCell sx={baseCellSx}>{row.source}</TableCell>}
         </>
       ) : (
         <>
-          <TableCell sx={cellSx} title={label}>{label}</TableCell>
-          <TableCell sx={cellSx}>{kindLabel(row.kind)}</TableCell>
-          <TableCell sx={cellSx}>{row.ext}</TableCell>
-          <TableCell sx={cellSx}>{row.resolution}</TableCell>
-          <TableCell sx={cellSx}>{formatProbeSize(row)}</TableCell>
-          <TableCell sx={cellSx}>{row.vcodec}</TableCell>
-          <TableCell sx={cellSx}>{row.acodec}</TableCell>
+          <TableCell sx={baseCellSx} title={label}>{label}</TableCell>
+          <TableCell sx={baseCellSx}>{kindLabel(row.kind)}</TableCell>
+          <TableCell sx={baseCellSx}>{row.ext}</TableCell>
+          <TableCell sx={baseCellSx}>{row.resolution}</TableCell>
+          <TableCell sx={baseCellSx}>{formatProbeSize(row)}</TableCell>
+          {compact ? null : <TableCell sx={baseCellSx}>{row.vcodec}</TableCell>}
+          {compact ? null : <TableCell sx={baseCellSx}>{row.acodec}</TableCell>}
         </>
       )}
     </TableRow>
@@ -178,9 +193,11 @@ function ProbeFormatsTable({
   resetKey,
 }: ProbeFormatsTableProps) {
   const theme = useTheme()
+  // Phones: drop the Source column (file lists) or Video/Audio (format lists) so the table fits without sideways scrolling.
+  const compact = useMediaQuery(theme.breakpoints.down('sm'))
   const selectedRowBg = alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.30 : 0.16)
   const selectedRowHoverBg = alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.42 : 0.24)
-  const colSpan = fileListMode ? 6 : 8
+  const colSpan = fileListMode ? (compact ? 5 : 6) : (compact ? 6 : 8)
 
   const containerRef = useRef<HTMLDivElement | null>(null)
   const frameRef = useRef<number | null>(null)
@@ -269,10 +286,20 @@ function ProbeFormatsTable({
       onScroll={handleScroll}
       sx={{ maxHeight: 360 }}
     >
-      <Table size="small" stickyHeader>
+      <Table size="small" stickyHeader sx={compact ? { tableLayout: 'fixed', width: '100%' } : undefined}>
+        {compact ? (
+          <colgroup>
+            <col style={{ width: 36 }} />
+            <col />
+            {fileListMode ? <col style={{ width: 70 }} /> : <col style={{ width: 62 }} />}
+            <col style={{ width: 48 }} />
+            {fileListMode ? null : <col style={{ width: 76 }} />}
+            <col style={{ width: 70 }} />
+          </colgroup>
+        ) : null}
         <TableHead>
           <TableRow>
-            <TableCell padding="checkbox">
+            <TableCell padding="checkbox" sx={compact ? compactProbeCheckboxSx : undefined}>
               {multiSelect ? (
                 <Checkbox
                   size="small"
@@ -294,21 +321,21 @@ function ProbeFormatsTable({
             </TableCell>
             {fileListMode ? (
               <>
-                <TableCell>File</TableCell>
-                <TableCell>Format</TableCell>
-                <TableCell>Ext</TableCell>
-                <TableCell>Size</TableCell>
-                <TableCell>Source</TableCell>
+                <TableCell sx={compact ? { px: 0.5 } : undefined}>File</TableCell>
+                <TableCell sx={compact ? { px: 0.5 } : undefined}>Format</TableCell>
+                <TableCell sx={compact ? { px: 0.5 } : undefined}>Ext</TableCell>
+                <TableCell sx={compact ? { px: 0.5 } : undefined}>Size</TableCell>
+                {compact ? null : <TableCell sx={compact ? { px: 0.5 } : undefined}>Source</TableCell>}
               </>
             ) : (
               <>
-                <TableCell>Format</TableCell>
-                <TableCell>Type</TableCell>
-                <TableCell>Ext</TableCell>
-                <TableCell>Resolution</TableCell>
-                <TableCell>Size</TableCell>
-                <TableCell>Video</TableCell>
-                <TableCell>Audio</TableCell>
+                <TableCell sx={compact ? { px: 0.5 } : undefined}>Format</TableCell>
+                <TableCell sx={compact ? { px: 0.5 } : undefined}>Type</TableCell>
+                <TableCell sx={compact ? { px: 0.5 } : undefined}>Ext</TableCell>
+                <TableCell sx={compact ? { px: 0.5 } : undefined}>Resolution</TableCell>
+                <TableCell sx={compact ? { px: 0.5 } : undefined}>Size</TableCell>
+                {compact ? null : <TableCell sx={compact ? { px: 0.5 } : undefined}>Video</TableCell>}
+                {compact ? null : <TableCell sx={compact ? { px: 0.5 } : undefined}>Audio</TableCell>}
               </>
             )}
           </TableRow>
@@ -328,6 +355,7 @@ function ProbeFormatsTable({
                 checkboxRow={checkboxRow}
                 selectable={selectable}
                 fileListMode={fileListMode}
+                compact={compact}
                 kindLabel={kindLabel}
                 onActivate={onActivate}
                 selectedRowBg={selectedRowBg}

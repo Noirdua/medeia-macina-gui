@@ -2376,7 +2376,7 @@ export default function MedeiaPage() {
         onOpenSettings={() => setSettingsOpen(true)}
       />
 
-      <Container maxWidth="lg" sx={{ pt: { xs: 2, md: 3 } }}>
+      <Container maxWidth="lg" sx={{ pt: { xs: 2, md: 3 }, px: { xs: 1, sm: 2, md: 3 } }}>
         {error ? <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert> : null}
         {submissionNotice ? <Alert severity="success" sx={{ mb: 2 }} onClose={() => setSubmissionNotice('')}>{submissionNotice}</Alert> : null}
         {page === 'workbench' && action === 'probe' && busy === 'probe' ? <Alert severity="info" sx={{ mb: 2 }}>Probing URL…</Alert> : null}
@@ -2494,7 +2494,7 @@ export default function MedeiaPage() {
 
         <Card sx={{ mb: hasTable && table && !job ? 0 : 2 }}>
           <CardContent sx={{
-            p: { xs: 2, md: 2.5 },
+            p: { xs: 1, sm: 2, md: 2.5 },
             ...(hasTable && table ? { '&:last-child': { pb: { xs: 2, md: 2 } } } : {}),
           }}>
             <ResultsCardHeader
@@ -2657,6 +2657,7 @@ export default function MedeiaPage() {
                 pagination={tablePagination}
                 disabled={!online || busy === 'search'}
                 onPageChange={handlePageChange}
+                hideRangeOnMobile={typeof table.total === 'number' && Number.isFinite(table.total)}
               />
             ) : null}
 

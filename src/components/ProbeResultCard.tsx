@@ -133,7 +133,7 @@ export default function ProbeResultCard({
   )
   return (
     <Card sx={{ mb: 2 }}>
-      <CardContent sx={{ p: { xs: 2, md: 2.5 } }}>
+      <CardContent sx={{ p: { xs: 1.25, sm: 2, md: 2.5 } }}>
         <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', mb: 1.5 }}>
           <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>Probe result</Typography>
           <Button size="small" onClick={() => setProbe(null)}>Clear</Button>
