@@ -20,6 +20,7 @@ import {
 import JobProgressPanel from '../components/JobProgressPanel'
 import MultiUrlCard from '../components/MultiUrlCard'
 import BulkActionPanel from '../components/BulkActionPanel'
+import RestoreDeletedTitlesCard from '../components/RestoreDeletedTitlesCard'
 import CommandBuilderAccordion from '../components/CommandBuilderAccordion'
 import DestinationPanel from '../components/DestinationPanel'
 import ItemDetailsPanel from '../components/ItemDetailsPanel'
@@ -2685,6 +2686,7 @@ export default function MedeiaPage() {
           </>
         ) : (
           <>
+        <RestoreDeletedTitlesCard apiUrl={apiUrl} token={token} online={online} plugins={plugins} />
         <MultiUrlCard
           multiUrlValues={multiUrlValues}
           multiUrls={multiUrls}
