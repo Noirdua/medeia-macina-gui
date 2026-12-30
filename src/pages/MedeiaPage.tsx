@@ -63,6 +63,18 @@ import WorkbenchCard from '../components/WorkbenchCard'
 import JobsDialog from '../components/JobsDialog'
 import PluginsDialog from '../components/PluginsDialog'
 import SettingsDialog from '../components/SettingsDialog'
+import MpvClientPlaybackDialog from '../components/MpvClientPlaybackDialog'
+import {
+  browserApiBase,
+  clientLinkRequest,
+  currentDeviceInfo,
+  detectClientPlatform,
+  loadMpvPlaybackSetting,
+  openClientPlayer,
+  resolveMpvPlaybackTarget,
+  validateClientLink,
+  type MpvClientLink,
+} from '../lib/mpvPlayback'
 import ToolsDialog from '../components/ToolsDialog'
 import {
   STORAGE_TOKEN_KEY,
@@ -153,6 +165,7 @@ export default function MedeiaPage() {
   // Edge sleeping-tab discards of this browser tab (sessionStorage).
   const [restoredSession] = useState(() => loadSearchSession())
   const [apiUrl, setApiUrl] = useState(() => localStorage.getItem(STORAGE_URL_KEY) || defaultApiUrl())
+  const [mpvClientLink, setMpvClientLink] = useState<MpvClientLink | null>(null)
   const [token, setToken] = useState(() => localStorage.getItem(STORAGE_TOKEN_KEY) || '')
   const [online, setOnline] = useState(false)
   const clientPrefsReady = useRef(false)
@@ -1590,6 +1603,15 @@ export default function MedeiaPage() {
     setBusy('mpv')
     setError('')
     try {
+      const device = currentDeviceInfo()
+      const baseUrl = browserApiBase(apiUrl)
+      if (resolveMpvPlaybackTarget(loadMpvPlaybackSetting(), baseUrl, device) === 'device') {
+        const platform = detectClientPlatform(device)
+        const data = await postApi(apiUrl, '/mpv/client-link', clientLinkRequest(path, meta, platform, baseUrl), token)
+        const link = validateClientLink(data, platform)
+        openClientPlayer(link, setMpvClientLink)
+        return
+      }
       const mpvEntry = plugins.find((item) => item.name === 'mpv')
       const mpvMatch = (mpvEntry?.http_routes || []).find(
         (route) =>
@@ -2768,6 +2790,7 @@ export default function MedeiaPage() {
         {job ? <JobProgressPanel key={job.job_id} job={job} showCommand={false} /> : null}
       </Container>
 
+      <MpvClientPlaybackDialog link={mpvClientLink} onClose={() => setMpvClientLink(null)} />
       <SettingsDialog
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}

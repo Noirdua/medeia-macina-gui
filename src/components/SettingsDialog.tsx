@@ -8,11 +8,22 @@ import {
   DialogContent,
   DialogTitle,
   Divider,
+  MenuItem,
   Stack,
   TextField,
   Typography,
 } from '@mui/material'
 import { defaultApiUrl, STORAGE_TOKEN_KEY, STORAGE_URL_KEY } from '../lib/api'
+import {
+  currentDeviceInfo,
+  clientPlayerName,
+  detectClientPlatform,
+  loadMpvPlaybackSetting,
+  MPV_PLAYBACK_OPTIONS,
+  normalizeMpvPlaybackSetting,
+  resolveMpvPlaybackTarget,
+  saveMpvPlaybackSetting,
+} from '../lib/mpvPlayback'
 
 type SettingsDialogProps = {
   open: boolean
@@ -47,6 +58,7 @@ export default function SettingsDialog({
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [copiedInstall, setCopiedInstall] = useState(false)
+  const [mpvPlayback, setMpvPlayback] = useState(loadMpvPlaybackSetting)
   const isWindows = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '')
   const pythonCommand = isWindows ? 'python' : 'python3'
   const installCommand = `${pythonCommand} -c "import urllib.request; exec(compile(urllib.request.urlopen('https://raw.githubusercontent.com/Noirdua/medeia-macina-api/main/scripts/bootstrap.py', timeout=30).read().decode(), 'bootstrap.py', 'exec'))" --frontend api --yes`
@@ -61,6 +73,7 @@ export default function SettingsDialog({
 
   useEffect(() => {
     if (!open) return
+    setMpvPlayback(loadMpvPlaybackSetting())
     setDraftUrl(localStorage.getItem(STORAGE_URL_KEY) || apiUrl || defaultApiUrl())
     setDraftToken(localStorage.getItem(STORAGE_TOKEN_KEY) || token)
     setError('')
@@ -170,6 +183,22 @@ export default function SettingsDialog({
             inputProps={{ autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false }}
             fullWidth
           />
+          <TextField
+            select
+            label="mpv plays on"
+            value={mpvPlayback}
+            onChange={(event) => {
+              const value = normalizeMpvPlaybackSetting(event.target.value)
+              setMpvPlayback(value)
+              saveMpvPlaybackSetting(value)
+            }}
+            helperText={mpvSettingHelp(mpvPlayback, draftUrl || apiUrl)}
+            fullWidth
+          >
+            {MPV_PLAYBACK_OPTIONS.map((option) => (
+              <MenuItem key={option.value} value={option.value}>{option.label}</MenuItem>
+            ))}
+          </TextField>
           {error ? <Alert severity="error">{error}</Alert> : null}
           {notice ? <Alert severity="success">{notice}</Alert> : null}
           <Typography variant="caption" color="text.secondary">
@@ -230,4 +259,14 @@ export default function SettingsDialog({
       </DialogActions>
     </Dialog>
   )
+}
+
+function mpvSettingHelp(setting: ReturnType<typeof loadMpvPlaybackSetting>, apiUrl: string): string {
+  const option = MPV_PLAYBACK_OPTIONS.find((item) => item.value === setting)
+  if (setting !== 'auto') return option?.help || ''
+  const device = currentDeviceInfo()
+  const target = resolveMpvPlaybackTarget('auto', apiUrl, device)
+  return target === 'device'
+    ? `Auto: this device, using ${clientPlayerName(detectClientPlatform(device))}. Saved in this browser.`
+    : 'Auto: the computer running the Medeia API. Saved in this browser.'
 }
