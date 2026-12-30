@@ -35,6 +35,7 @@ type Props = {
   mpvAvailable: boolean
   bookReaderAvailable: boolean
   ocrAvailable: boolean
+  ocrLabel?: string
   ocrText: string
   extractOcr: () => void | Promise<void>
   busy: string
@@ -103,6 +104,7 @@ export default function ItemDetailsPanel({
   mpvAvailable,
   bookReaderAvailable,
   ocrAvailable,
+  ocrLabel = 'Extract text',
   ocrText,
   extractOcr,
   busy,
@@ -264,11 +266,6 @@ export default function ItemDetailsPanel({
         }}>
           {detailTitle}
         </Typography>
-        {ocrAvailable ? (
-          <Button size="small" variant="outlined" disabled={!online || busy === 'ocr'} onClick={() => void extractOcr()}>
-            {busy === 'ocr' ? 'Reading…' : 'Extract text'}
-          </Button>
-        ) : null}
         {tagEditable && scrapeItem ? (
           <Button
             size="small"
@@ -313,6 +310,18 @@ export default function ItemDetailsPanel({
               </Tooltip>
             ) : null}
           </Stack>
+        ) : null}
+        {ocrAvailable ? (
+          <Button
+            size="small"
+            variant="outlined"
+            data-testid="details-text-action"
+            disabled={!online || busy === 'ocr'}
+            onClick={() => void extractOcr()}
+            sx={{ whiteSpace: 'nowrap', flexShrink: 0, [phone]: { minHeight: 36 } }}
+          >
+            {busy === 'ocr' ? (ocrLabel === 'Extract text' ? 'Reading…' : 'Saving…') : ocrLabel}
+          </Button>
         ) : null}
         <DebugMetadataButton
           apiUrl={apiUrl}
