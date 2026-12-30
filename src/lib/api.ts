@@ -80,7 +80,7 @@ export function isMpvPlayableTarget(value: string, mime?: string, ext?: string):
 }
 
 
-export const BOOK_EXTENSIONS = ['epub', 'mobi', 'azw', 'azw3', 'prc', 'fb2', 'fbz', 'cbz', 'pdf']
+export const BOOK_EXTENSIONS = ['epub', 'mobi', 'azw', 'azw3', 'prc', 'fb2', 'fbz', 'cbz', 'pdf', 'djvu', 'djv']
 const BOOK_EXT_SET = new Set(BOOK_EXTENSIONS)
 const BOOK_MIME_MAP: Record<string, string> = {
   'application/epub+zip': 'epub',
@@ -91,6 +91,11 @@ const BOOK_MIME_MAP: Record<string, string> = {
   'application/vnd.comicbook+zip': 'cbz',
   'application/x-cbz': 'cbz',
   'application/x-zip-compressed-fb2': 'fbz',
+  'image/vnd.djvu': 'djvu',
+  'image/x-djvu': 'djvu',
+  'image/djvu': 'djvu',
+  'application/vnd.djvu': 'djvu',
+  'application/x-djvu': 'djvu',
 }
 const BOOK_MIME_SET = new Set(Object.keys(BOOK_MIME_MAP))
 
@@ -188,4 +193,77 @@ export function hasActiveTextSelection(): boolean {
   } catch {
     return false
   }
+}
+
+/** True when a details/result target is a DjVu book (by extension or MIME). */
+export function isDjvuTarget(value: string, mime?: string, ext?: string): boolean {
+  const mimeText = String(mime || '').split(';', 1)[0].trim().toLowerCase()
+  if (mimeText.includes('djvu')) return true
+  const extText = String(ext || '').trim().toLowerCase().replace(/^\./, '')
+  if (extText === 'djvu' || extText === 'djv') return true
+  if (mimeText) return false
+  const name = String(value || '').trim().toLowerCase().split(/[?#]/, 1)[0]
+  return /\.djvu?$/.test(name)
+}
+
+export type TextNoteResult = {
+  ok: boolean
+  saved?: boolean
+  exists?: boolean
+  overwritten?: boolean
+  chars?: number
+  message?: string
+  error?: string
+}
+
+/** True when a target is a PDF, EPUB, or DjVu book whose text can be saved to a note. */
+export function isTextNoteTarget(value: string, mime?: string, ext?: string): boolean {
+  if (isDjvuTarget(value, mime, ext)) return true
+  const mimeText = String(mime || '').split(';', 1)[0].trim().toLowerCase()
+  if (mimeText === 'application/pdf' || mimeText === 'application/epub+zip') return true
+  const extText = String(ext || '').trim().toLowerCase().replace(/^\./, '')
+  if (extText === 'pdf' || extText === 'epub') return true
+  if (mimeText || extText) return false
+  const name = String(value || '').trim().toLowerCase().split(/[?#]/, 1)[0]
+  return /\.(pdf|epub)$/.test(name)
+}
+
+/**
+ * Extract a Hydrus PDF/EPUB/DjVu book's text and save it as the Hydrus note
+ * "text". When a "text" note already exists and overwrite is false, the API
+ * returns exists=true without saving so the GUI can ask for confirmation.
+ */
+export async function saveTextNote(
+  base: string,
+  token: string,
+  target: { path?: string; hash: string; instance?: string; overwrite?: boolean },
+): Promise<TextNoteResult> {
+  const path = String(target.path || '').trim()
+  const body: Record<string, unknown> = {
+    hash: target.hash,
+    instance: target.instance || '',
+    overwrite: Boolean(target.overwrite),
+  }
+  if (path) {
+    if (isLocalPath(path)) body.path = path
+    else body.url = path
+  }
+  const response = await fetch(`${base.replace(/\/+$/, '')}/plugin/foliate/text-note`, {
+    method: 'POST',
+    headers: authHeaders(token, true),
+    body: JSON.stringify(body),
+  })
+  let data: TextNoteResult = { ok: false }
+  try {
+    data = await response.json()
+  } catch {
+    data = { ok: false }
+  }
+  if (!response.ok || data.ok === false) {
+    if (response.status === 404 && !data.error) {
+      throw new Error('This Medeia API cannot save book text to notes yet. Update the API and the foliate plugin.')
+    }
+    throw new Error(data.error || `Request failed (${response.status})`)
+  }
+  return data
 }

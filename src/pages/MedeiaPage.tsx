@@ -85,6 +85,8 @@ import {
   formatDuration,
   isLocalPath,
   isBookTarget,
+  isTextNoteTarget,
+  saveTextNote,
   isMpvPlayableTarget,
   postApi,
   resultTable,
@@ -1455,6 +1457,23 @@ export default function MedeiaPage() {
     setError('')
     setOcrText('')
     try {
+      if (detailTextNoteTarget) {
+        // Hydrus book: extract its text and store it in the Hydrus note "text".
+        const hash = detailPlaybackMeta.hash || String(table?.details?.target?.hash || '')
+        const instance = detailPlaybackMeta.instance || String(table?.details?.target?.instance || '')
+        const request = { path: detailPathValue, hash, instance }
+        let result = await saveTextNote(apiUrl, token, request)
+        if (result.exists && !result.saved) {
+          const replace = window.confirm('This file already has a "text" note in Hydrus. Overwrite it with the extracted text?')
+          if (!replace) {
+            setOcrText('Kept the existing "text" note.')
+            return
+          }
+          result = await saveTextNote(apiUrl, token, { ...request, overwrite: true })
+        }
+        setOcrText(String(result.message || (result.saved ? 'Saved to the Hydrus note "text".' : 'Nothing was saved.')))
+        return
+      }
       const ocrPath = pluginRoutePath('ocr', 'POST', '/note', '/ocr/note')
       const data = await postApi(apiUrl, ocrPath, {
         hash: detailPlaybackMeta.hash,
@@ -2070,7 +2089,7 @@ export default function MedeiaPage() {
   const detailImage = (() => {
     const mime = detailPlaybackMeta.mime.toLowerCase()
     const ext = detailPlaybackMeta.ext.toLowerCase().replace(/^\./, '')
-    if (mime.startsWith('image/')) return true
+    if (mime.startsWith('image/') && !mime.includes('djvu')) return true
     return ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'tif', 'tiff'].includes(ext)
   })()
   const detailBookTarget = (
@@ -2094,6 +2113,12 @@ export default function MedeiaPage() {
     || table?.details?.fields?.find((field) => field.label.toLowerCase() === 'plugin')?.value
     || '',
   ).trim()
+  const detailTextNoteTarget = (
+    bookReaderAvailable
+    && detailSourcePlugin.toLowerCase() === 'hydrusnetwork'
+    && Boolean(detailPlaybackMeta.hash || table?.details?.target?.hash)
+    && isTextNoteTarget(detailPathValue, detailPlaybackMeta.mime, detailPlaybackMeta.ext)
+  )
   const detailSourceInstance = String(
     table?.details?.target?.instance
     || detailFieldValues['instance']
@@ -2562,7 +2587,8 @@ export default function MedeiaPage() {
                 online={online}
                 mpvAvailable={mpvAvailable}
                 bookReaderAvailable={bookReaderAvailable}
-                ocrAvailable={detailImage && Boolean(detailPlaybackMeta.hash || detailPathValue)}
+                ocrAvailable={detailTextNoteTarget || (detailImage && Boolean(detailPlaybackMeta.hash || detailPathValue))}
+                ocrLabel={detailTextNoteTarget ? 'Save text to note' : 'Extract text'}
                 ocrText={ocrText}
                 extractOcr={extractOcr}
                 busy={busy}
