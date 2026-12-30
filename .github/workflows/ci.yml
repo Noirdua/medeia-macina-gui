@@ -15,7 +15,7 @@ jobs:
       - run: npm ci
       - name: Typecheck
         run: npx tsc --noEmit
-      - name: Render Advanced cards
-        run: node --test tests/advancedCardsRender.test.mjs
+      - name: Render Advanced cards and item details
+        run: node --test tests/advancedCardsRender.test.mjs tests/itemDetailsRender.test.mjs
       - name: Build
         run: npm run build
