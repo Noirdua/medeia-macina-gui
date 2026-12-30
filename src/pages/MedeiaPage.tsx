@@ -2519,6 +2519,7 @@ export default function MedeiaPage() {
                   startIcon={<ArrowBackIcon />}
                   onClick={() => void goBackFromDetails()}
                   disabled={busy === 'history' || busy === 'run' || busy === 'search'}
+                  sx={{ '@media (max-width:599.95px)': { minHeight: 44, minWidth: 44 } }}
                 >
                   Back to results
                 </Button>

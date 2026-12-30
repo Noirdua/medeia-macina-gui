@@ -86,6 +86,9 @@ type Props = {
   scrapeItem?: () => void | Promise<void>
 }
 
+// Keep phone-specific layout separate so desktop styles stay unchanged.
+const phone = '@media (max-width:599.95px)'
+
 export default function ItemDetailsPanel({
   table,
   hasTable,
@@ -187,12 +190,78 @@ export default function ItemDetailsPanel({
     } catch {}
   }
   return (
-    <Paper variant="outlined" sx={{ p: 2, mb: hasTable ? 2 : 0 }}>
+    <Paper
+      variant="outlined"
+      data-testid="item-details-panel"
+      sx={{
+        p: 2,
+        mb: hasTable ? 2 : 0,
+        [phone]: {
+          minWidth: 0,
+          maxWidth: '100%',
+          boxSizing: 'border-box',
+          padding: '12px',
+          overflowWrap: 'anywhere',
+          '& > *, & .MuiStack-root > *, & .MuiGrid-root': { minWidth: 0, maxWidth: '100%' },
+          '& [data-detail-grid] > *': { minWidth: 0, maxWidth: '100%', overflowWrap: 'anywhere' },
+          '& a, & input, & textarea': { overflowWrap: 'anywhere' },
+          '& .MuiButtonBase-root:not(.MuiChip-root)': {
+            minHeight: 44,
+            minWidth: 44,
+            maxWidth: '100%',
+          },
+          '& .MuiChip-root': {
+            maxWidth: '100%',
+            height: 'auto',
+            minHeight: 32,
+          },
+          '& .MuiChip-label': {
+            whiteSpace: 'normal',
+            overflowWrap: 'anywhere',
+            minWidth: 0,
+            paddingTop: '4px',
+            paddingBottom: '4px',
+            marginLeft: 0,
+          },
+          '& .MuiChip-deleteIcon': { flexShrink: 0 },
+          '& pre, & table': {
+            display: 'block',
+            maxWidth: '100%',
+            overflowX: 'auto',
+            overflowWrap: 'normal',
+          },
+          '& img, & video, & canvas': { maxWidth: '100%', height: 'auto' },
+          '& .MuiInputBase-root, & .MuiInputBase-select': { minWidth: 0 },
+          '& fieldset legend > span': { maxWidth: '100%', overflow: 'hidden' },
+        },
+      }}
+    >
       {ocrText ? (
-        <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', mb: 1.5 }}>{ocrText}</Typography>
+        <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', mb: 1.5, [phone]: { overflowWrap: 'anywhere' } }}>{ocrText}</Typography>
       ) : null}
-      <Stack direction="row" spacing={1} sx={{ justifyContent: 'space-between', alignItems: 'flex-start', mb: 1.5 }}>
-        <Typography variant="h6" sx={{ fontWeight: 700, lineHeight: 1.3 }}>
+      <Stack
+        direction="row"
+        spacing={1}
+        data-testid="item-details-header"
+        sx={{
+          justifyContent: 'space-between',
+          alignItems: 'flex-start',
+          mb: 1.5,
+          [phone]: {
+            flexWrap: 'wrap',
+            justifyContent: 'flex-start',
+            alignItems: 'center',
+            gap: '8px',
+            '& > :not(style) ~ :not(style)': { marginLeft: 0 },
+            '& > .MuiButton-root, & > .MuiStack-root': { flexShrink: 0 },
+          },
+        }}
+      >
+        <Typography variant="h6" sx={{
+          fontWeight: 700,
+          lineHeight: 1.3,
+          [phone]: { flex: '0 0 100%', width: '100%', minWidth: 0, overflowWrap: 'anywhere' },
+        }}>
           {detailTitle}
         </Typography>
         {ocrAvailable ? (
@@ -212,11 +281,12 @@ export default function ItemDetailsPanel({
           </Button>
         ) : null}
         {(mpvAvailable && detailPlayableTarget) || (bookReaderAvailable && detailBookTarget) ? (
-          <Stack direction="row" spacing={0.5}>
+          <Stack direction="row" spacing={0.5} sx={{ [phone]: { flexWrap: 'wrap' } }}>
             {mpvAvailable && detailPlayableTarget ? (
               <Tooltip title="Play in mpv">
                 <span>
                   <IconButton
+                    aria-label="Play in mpv"
                     size="small"
                     color="primary"
                     disabled={!online || busy === 'mpv'}
@@ -231,6 +301,7 @@ export default function ItemDetailsPanel({
               <Tooltip title="Open in ebook reader">
                 <span>
                   <IconButton
+                    aria-label="Open in ebook reader"
                     size="small"
                     color="primary"
                     disabled={!online}
@@ -252,7 +323,7 @@ export default function ItemDetailsPanel({
           plugin={table.details?.target?.plugin}
         />
       </Stack>
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '150px 1fr' }, rowGap: 1, columnGap: 2 }}>
+      <Box data-detail-grid sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: '150px 1fr' }, rowGap: 1, columnGap: 2 }}>
         {table.details.fields.map((field) => (
           <React.Fragment key={field.label}>
             <Typography variant="body2" color="text.secondary">{field.label}</Typography>
@@ -332,7 +403,7 @@ export default function ItemDetailsPanel({
                   ) : /^https?:\/\//i.test(field.value) ? (
                     <Link href={field.value} target="_blank" rel="noreferrer" sx={{ wordBreak: 'break-all' }}>{field.value}</Link>
                   ) : (
-                    <Typography variant="body2" sx={{ wordBreak: 'break-word' }}>{field.value}</Typography>
+                    <Typography variant="body2" sx={{ wordBreak: 'break-word', [phone]: { overflowWrap: 'anywhere' } }}>{field.value}</Typography>
                   )}
                   {field.label === 'Title' && tagEditable ? (
                     <Button
@@ -466,7 +537,7 @@ export default function ItemDetailsPanel({
             </Typography>
           ) : null}
           {pipeTargetFields.length ? (
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1.5, mt: 1.5 }}>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: '1fr 1fr' }, gap: 1.5, mt: 1.5 }}>
               {pipeTargetFields.map((field) => {
                 const label = `${field.label || field.key}${field.required ? ' *' : ''}`
                 const value = pipeTargetValues[field.key] || ''
@@ -598,7 +669,7 @@ export default function ItemDetailsPanel({
 
       {table.details.tag_groups?.length || table.details.tags?.length ? <Divider sx={{ my: 2 }} /> : null}
       {allTagStrings.length ? (
-        <Stack direction="row" spacing={1} sx={{ mb: 1, alignItems: 'center', justifyContent: 'space-between' }}>
+        <Stack direction="row" spacing={1} sx={{ mb: 1, alignItems: 'center', justifyContent: 'space-between', [phone]: { flexWrap: 'wrap', gap: '8px', '& > :not(style) ~ :not(style)': { marginLeft: 0 } } }}>
           <Typography variant="subtitle2">Tags</Typography>
           <Button
             size="small"
@@ -611,7 +682,7 @@ export default function ItemDetailsPanel({
       ) : null}
       {table.details.tag_groups?.map((group) => (
         <Stack key={group.namespace} direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 1.25, alignItems: 'center' }}>
-          <Typography variant="caption" sx={{ minWidth: 92, fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: 0.4 }}>
+          <Typography variant="caption" sx={{ minWidth: 92, fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: 0.4, [phone]: { maxWidth: '100%', overflowWrap: 'anywhere' } }}>
             {group.namespace}
           </Typography>
           {group.values.map((value) => {
