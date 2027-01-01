@@ -1868,6 +1868,22 @@ export default function MedeiaPage() {
     }
   }, [apiUrl, token, setError, setTable, goBackFromDetails, captureReturnPoint, rememberReturnPoint])
 
+  // Deep link from the reader: ?details=<sha256>&instance=<store> opens that item's details.
+  const detailsLinkHandledRef = useRef(false)
+  useEffect(() => {
+    if (detailsLinkHandledRef.current || typeof window === 'undefined') return
+    const params = new URLSearchParams(window.location.search)
+    const hash = String(params.get('details') || '').trim().toLowerCase()
+    if (!/^[0-9a-f]{64}$/.test(hash)) return
+    detailsLinkHandledRef.current = true
+    const instance = String(params.get('instance') || '').trim()
+    params.delete('details')
+    const rest = params.toString()
+    window.history.replaceState(window.history.state, '', window.location.pathname + (rest ? '?' + rest : '') + window.location.hash)
+    void openRelatedItem(hash, instance)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   const openRelatedItem = useCallback(async (hash: string, instance: string) => {
     const mode = tableModeRef.current || 'search'
     const origin = captureReturnPoint(mode)
