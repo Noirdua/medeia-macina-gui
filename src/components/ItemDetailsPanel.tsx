@@ -17,6 +17,7 @@ import {
 import { AutoAwesome as AutoAwesomeIcon, Check as CheckIcon, ContentCopy as ContentCopyIcon, MenuBook as MenuBookIcon, PlayArrow as PlayArrowIcon } from '@mui/icons-material'
 import MpvMediaLink, { type PlaybackMeta } from './MpvMediaLink'
 import DebugMetadataButton from './DebugMetadataButton'
+import DetailsNotesRelations from './DetailsNotesRelations'
 import { isLocalPath } from '../lib/api'
 import { hasActiveTextSelection } from '../lib/api'
 import type { ItemDetails, PluginInfo, ResultTable, UploadTargetField } from '../types'
@@ -29,6 +30,7 @@ type Props = {
   detailPlayableTarget: string
   detailBookTarget: string
   openBook: (path: string, meta?: PlaybackMeta) => void | Promise<void>
+  openRelatedItem?: (hash: string, instance: string) => void | Promise<void>
   apiUrl: string
   token: string
   online: boolean
@@ -98,6 +100,7 @@ export default function ItemDetailsPanel({
   detailPlayableTarget,
   detailBookTarget,
   openBook,
+  openRelatedItem,
   apiUrl,
   token,
   online,
@@ -750,6 +753,14 @@ export default function ItemDetailsPanel({
           {editingTag ? <Button onClick={() => { setEditingTag(''); setTagDraft('') }}>Cancel</Button> : null}
         </Stack>
       ) : null}
+      <DetailsNotesRelations
+        apiUrl={apiUrl}
+        token={token}
+        online={online}
+        hash={copyTargetHash}
+        instance={copyTargetInstance}
+        onOpenItem={openRelatedItem}
+      />
     </Paper>
   )
 }
