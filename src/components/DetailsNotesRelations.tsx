@@ -23,6 +23,7 @@ import {
   describeNoteJson,
   fetchDetailsExtras,
   relationItemLabel,
+  relationKing,
   splitNoteLinks,
   thumbnailUrl,
   type DetailsExtras,
@@ -162,18 +163,20 @@ function RelationThumb({ src, alt }: { src: string; alt: string }) {
   )
 }
 
-function RelationRow({
+export function RelationRow({
   item,
   apiUrl,
   token,
   instance,
   onOpen,
+  showKing = false,
 }: {
   item: RelationItem
   apiUrl: string
   token: string
   instance: string
   onOpen?: (hash: string, instance: string) => void | Promise<void>
+  showKing?: boolean
 }) {
   const label = relationItemLabel(item)
   const content = (
@@ -181,9 +184,10 @@ function RelationRow({
       <RelationThumb src={thumbnailUrl(apiUrl, token, instance, item.hash)} alt={label} />
       <Box sx={{ minWidth: 0, flex: 1 }}>
         <Typography variant="body2" sx={{ overflowWrap: 'anywhere', fontWeight: item.is_self ? 700 : 400 }}>{label}</Typography>
-        <Stack direction="row" spacing={0.5} sx={{ mt: 0.25, flexWrap: 'wrap', rowGap: 0.5 }}>
-          {item.is_king ? <Chip size="small" color="warning" icon={<WorkspacePremiumIcon />} label="King" /> : null}
+        <Stack direction="row" spacing={0.5} useFlexGap sx={{ mt: 0.25, flexWrap: 'wrap', columnGap: 0.75, rowGap: 0.5 }}>
+          {showKing && item.is_king ? <Chip size="small" color="warning" icon={<WorkspacePremiumIcon />} label="King" /> : null}
           {item.is_self ? <Chip size="small" variant="outlined" label="This file" /> : null}
+          {item.clip_label ? <Chip size="small" color="primary" variant="outlined" label={item.clip_label} sx={{ maxWidth: '100%' }} /> : null}
           {item.ext ? <Typography variant="caption" color="text.secondary">{item.ext}</Typography> : null}
         </Stack>
       </Box>
@@ -224,6 +228,10 @@ export default function DetailsNotesRelations({ apiUrl, token, online, hash, ins
   if (!data || data.supported === false) return null
   const notes = data.notes || []
   const groups = (data.relations?.groups || []).filter((group) => group.items?.length)
+  const king = relationKing(data.relations)
+  const thisIsKing = Boolean(king && groups.some((group) => group.kind === 'duplicates' && group.items.some(
+    (item) => item.is_self && item.hash.toLowerCase() === king,
+  )))
   if (!notes.length && !groups.length) return null
 
   return (
@@ -246,7 +254,7 @@ export default function DetailsNotesRelations({ apiUrl, token, online, hash, ins
           <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', mb: 1, flexWrap: 'wrap' }}>
             <AccountTreeIcon fontSize="small" color="action" />
             <Typography variant="subtitle2">Relations</Typography>
-            {data.relations?.is_king ? <Chip size="small" color="warning" icon={<WorkspacePremiumIcon />} label="This file is the king" /> : null}
+            {thisIsKing ? <Chip size="small" color="warning" icon={<WorkspacePremiumIcon />} label="This file is the king" /> : null}
           </Stack>
           <Stack spacing={1} sx={{ minWidth: 0 }}>
             {groups.map((group) => (
@@ -267,6 +275,7 @@ export default function DetailsNotesRelations({ apiUrl, token, online, hash, ins
                       <RelationRow
                         key={item.hash}
                         item={item}
+                        showKing={group.kind === 'duplicates' && Boolean(king) && item.hash.toLowerCase() === king}
                         apiUrl={apiUrl}
                         token={token}
                         instance={instance}
