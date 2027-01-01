@@ -9,6 +9,8 @@ export type RelationItem = {
   mime?: string
   is_king?: boolean
   is_self?: boolean
+  clip_role?: 'clip' | 'source'
+  clip_label?: string
 }
 
 export type RelationGroup = {
@@ -23,6 +25,17 @@ export type DetailsExtras = {
   supported?: boolean
   notes?: NoteEntry[]
   relations?: { supported?: boolean; is_king?: boolean; king?: string; groups?: RelationGroup[] }
+}
+
+// King only applies to a duplicate group with other files.
+export function relationKing(relations?: DetailsExtras['relations']): string {
+  const king = typeof relations?.king === 'string' ? relations.king.toLowerCase() : ''
+  if (!/^[0-9a-f]{64}$/.test(king)) return ''
+  const group = relations?.groups?.find((g) => g.kind === 'duplicates')
+  if (!group || !group.items?.length) return ''
+  const others = group.items.some((item) => !item.is_self) && group.count > 0
+  if (!others || group.items.length < 2) return ''
+  return group.items.some((item) => item.hash.toLowerCase() === king) ? king : ''
 }
 
 export async function fetchDetailsExtras(apiUrl: string, token: string, instance: string, hash: string): Promise<DetailsExtras> {
