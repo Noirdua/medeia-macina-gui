@@ -1,4 +1,5 @@
 import { fetchDetailsItem } from '../lib/detailsExtras'
+import { currentGuiUrl, parseDetailsLink } from '../lib/readerGui'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { isConfiguredPlugin, isSearchPlugin, isUploadPlugin, resolveUploadScope, restoreSearchScope, type SearchScope } from '../lib/workbenchNavigation.ts'
 import { EMPTY_UPLOAD_FIELDS, UploadFieldsCache, resolveUploadTargetValues, uploadFieldsKey } from '../lib/uploadFieldsCache.ts'
@@ -1671,6 +1672,8 @@ export default function MedeiaPage() {
     // Lets the reader store bookmarks in the Hydrus note "bookmarks" on this file.
     if (meta?.hash) readerUrl.searchParams.set('hash', meta.hash)
     if (meta?.instance) readerUrl.searchParams.set('instance', meta.instance)
+    // The reader is served by the API; tell it where this GUI lives.
+    readerUrl.searchParams.set('gui', currentGuiUrl())
     window.open(readerUrl.toString(), '_blank', 'noopener')
   }, [online, bookReaderAvailable, apiUrl, token])
 
@@ -1872,14 +1875,23 @@ export default function MedeiaPage() {
   const detailsLinkHandledRef = useRef(false)
   useEffect(() => {
     if (detailsLinkHandledRef.current || typeof window === 'undefined') return
-    const params = new URLSearchParams(window.location.search)
-    const hash = String(params.get('details') || '').trim().toLowerCase()
-    if (!/^[0-9a-f]{64}$/.test(hash)) return
+    const link = parseDetailsLink(window.location.search)
+    if (!link) return
     detailsLinkHandledRef.current = true
-    const instance = String(params.get('instance') || '').trim()
+    const { hash, instance } = link
+    const params = new URLSearchParams(window.location.search)
     params.delete('details')
+    params.delete('instance')
+    params.delete('store')
     const rest = params.toString()
     window.history.replaceState(window.history.state, '', window.location.pathname + (rest ? '?' + rest : '') + window.location.hash)
+    // A restored search or the advanced page must not hide the requested item.
+    pendingRestoredSearchRef.current = false
+    setPage('workbench')
+    if (tableModeRef.current !== 'search') {
+      tableModeRef.current = 'search'
+      setAction('search')
+    }
     void openRelatedItem(hash, instance)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
