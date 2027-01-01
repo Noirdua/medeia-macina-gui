@@ -22,3 +22,8 @@ test('relation labels fall back to a short hash and thumbnails carry the token',
   assert.equal(relationItemLabel({ hash: 'abcdef0123456789abcd' }), 'abcdef012345…')
   assert.match(thumbnailUrl('http://api/', 'tok', 'rpi', 'abc'), /\/details\/thumbnail\?instance=rpi&hash=abc&token=tok$/)
 })
+
+test('bookmark summaries count screen clips separately from notes', () => {
+  const body = JSON.stringify({ version: 2, bookmarks: [], annotations: [{ type: 'note' }, { type: 'highlight' }, { type: 'clip' }] })
+  assert.equal(describeNoteJson(body).summary, '0 bookmarks, 1 note, 1 highlight, 1 clip')
+})
