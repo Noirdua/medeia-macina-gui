@@ -1,3 +1,4 @@
+import { fetchDetailsItem } from '../lib/detailsExtras'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { isConfiguredPlugin, isSearchPlugin, isUploadPlugin, resolveUploadScope, restoreSearchScope, type SearchScope } from '../lib/workbenchNavigation.ts'
 import { EMPTY_UPLOAD_FIELDS, UploadFieldsCache, resolveUploadTargetValues, uploadFieldsKey } from '../lib/uploadFieldsCache.ts'
@@ -1867,6 +1868,24 @@ export default function MedeiaPage() {
     }
   }, [apiUrl, token, setError, setTable, goBackFromDetails, captureReturnPoint, rememberReturnPoint])
 
+  const openRelatedItem = useCallback(async (hash: string, instance: string) => {
+    const mode = tableModeRef.current || 'search'
+    const origin = captureReturnPoint(mode)
+    setBusy('run')
+    setError('')
+    try {
+      const data = await fetchDetailsItem(apiUrl, token, instance, hash)
+      const next = resultTable(data)
+      rememberReturnPoint(mode, 'item', origin, next)
+      setTable(next, mode)
+      window.scrollTo({ top: 0 })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy('')
+    }
+  }, [apiUrl, token, captureReturnPoint, rememberReturnPoint, setError, setTable])
+
   const selectRow = useCallback(async (index: number) => {
     const mode = tableModeRef.current || 'search'
     const view = navigationContextRef.current.tablesByMode[mode]?.actions?.[index - 1]?.view
@@ -2585,6 +2604,7 @@ export default function MedeiaPage() {
                 detailPlayableTarget={detailPlayableTarget}
                 detailBookTarget={detailBookTarget}
                 openBook={openBook}
+                openRelatedItem={openRelatedItem}
                 apiUrl={apiUrl}
                 token={token}
                 online={online}

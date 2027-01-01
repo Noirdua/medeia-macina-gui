@@ -1,0 +1,285 @@
+import React, { useEffect, useMemo, useState } from 'react'
+import {
+  Accordion,
+  AccordionDetails,
+  AccordionSummary,
+  Box,
+  Button,
+  Chip,
+  Divider,
+  Link,
+  Stack,
+  Typography,
+} from '@mui/material'
+import {
+  Check as CheckIcon,
+  ContentCopy as ContentCopyIcon,
+  ExpandMore as ExpandMoreIcon,
+  StickyNote2 as StickyNote2Icon,
+  AccountTree as AccountTreeIcon,
+  WorkspacePremium as WorkspacePremiumIcon,
+} from '@mui/icons-material'
+import {
+  describeNoteJson,
+  fetchDetailsExtras,
+  relationItemLabel,
+  splitNoteLinks,
+  thumbnailUrl,
+  type DetailsExtras,
+  type NoteEntry,
+  type RelationItem,
+} from '../lib/detailsExtras'
+
+const phone = '@media (max-width:599.95px)'
+
+type Props = {
+  apiUrl: string
+  token: string
+  online: boolean
+  hash: string
+  instance: string
+  onOpenItem?: (hash: string, instance: string) => void | Promise<void>
+}
+
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText && window.isSecureContext) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {}
+  try {
+    const area = document.createElement('textarea')
+    area.value = text
+    area.setAttribute('readonly', '')
+    area.style.position = 'fixed'
+    area.style.top = '0'
+    area.style.opacity = '0'
+    document.body.appendChild(area)
+    area.focus()
+    area.select()
+    area.setSelectionRange(0, text.length)
+    const ok = document.execCommand('copy')
+    document.body.removeChild(area)
+    return ok
+  } catch {
+    return false
+  }
+}
+
+function NoteText({ text }: { text: string }) {
+  const parts = useMemo(() => splitNoteLinks(text), [text])
+  return (
+    <Typography
+      component="div"
+      variant="body2"
+      sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', wordBreak: 'break-word', userSelect: 'text', minWidth: 0 }}
+    >
+      {parts.map((part, index) => part.href ? (
+        <Link key={index} href={part.href} target="_blank" rel="noreferrer" sx={{ overflowWrap: 'anywhere' }}>{part.text}</Link>
+      ) : (
+        <React.Fragment key={index}>{part.text}</React.Fragment>
+      ))}
+    </Typography>
+  )
+}
+
+function NoteCard({ note }: { note: NoteEntry }) {
+  const info = useMemo(() => describeNoteJson(note.content), [note.content])
+  const [copied, setCopied] = useState(false)
+  const chars = note.content.length
+  return (
+    <Accordion
+      disableGutters
+      elevation={0}
+      defaultExpanded={!info.isJson}
+      data-testid="details-note"
+      sx={{ border: 1, borderColor: 'divider', borderRadius: 1, '&:before': { display: 'none' }, minWidth: 0, overflow: 'hidden' }}
+    >
+      <AccordionSummary expandIcon={<ExpandMoreIcon />} sx={{ minWidth: 0, '& .MuiAccordionSummary-content': { minWidth: 0, my: 1 } }}>
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minWidth: 0, flexWrap: 'wrap', rowGap: 0.5 }}>
+          <Typography variant="subtitle2" sx={{ overflowWrap: 'anywhere', minWidth: 0 }}>{note.name}</Typography>
+          {info.isJson ? <Chip size="small" label={'JSON · ' + info.summary} /> : null}
+          <Typography variant="caption" color="text.secondary">{chars.toLocaleString()} chars</Typography>
+        </Stack>
+      </AccordionSummary>
+      <AccordionDetails sx={{ pt: 0, minWidth: 0 }}>
+        <Stack direction="row" sx={{ justifyContent: 'flex-end', mb: 0.5 }}>
+          <Button
+            size="small"
+            startIcon={copied ? <CheckIcon fontSize="small" /> : <ContentCopyIcon fontSize="small" />}
+            aria-label={'Copy note ' + note.name}
+            onClick={async () => {
+              if (await copyText(note.content)) {
+                setCopied(true)
+                window.setTimeout(() => setCopied(false), 1500)
+              }
+            }}
+          >
+            {copied ? 'Copied' : 'Copy'}
+          </Button>
+        </Stack>
+        {info.isJson ? (
+          <Box
+            component="pre"
+            sx={{
+              m: 0,
+              p: 1,
+              bgcolor: 'action.hover',
+              borderRadius: 1,
+              fontSize: 12,
+              whiteSpace: 'pre-wrap',
+              overflowWrap: 'anywhere',
+              maxHeight: 360,
+              overflow: 'auto',
+              maxWidth: '100%',
+            }}
+          >
+            {info.pretty}
+          </Box>
+        ) : (
+          <NoteText text={note.content} />
+        )}
+      </AccordionDetails>
+    </Accordion>
+  )
+}
+
+function RelationThumb({ src, alt }: { src: string; alt: string }) {
+  const [failed, setFailed] = useState(false)
+  if (failed) {
+    return <Box sx={{ width: 56, height: 56, borderRadius: 1, bgcolor: 'action.hover', flexShrink: 0 }} aria-hidden />
+  }
+  return (
+    <Box
+      component="img"
+      src={src}
+      alt={alt}
+      loading="lazy"
+      onError={() => setFailed(true)}
+      sx={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 1, flexShrink: 0, bgcolor: 'action.hover' }}
+    />
+  )
+}
+
+function RelationRow({
+  item,
+  apiUrl,
+  token,
+  instance,
+  onOpen,
+}: {
+  item: RelationItem
+  apiUrl: string
+  token: string
+  instance: string
+  onOpen?: (hash: string, instance: string) => void | Promise<void>
+}) {
+  const label = relationItemLabel(item)
+  const content = (
+    <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minWidth: 0, width: '100%' }}>
+      <RelationThumb src={thumbnailUrl(apiUrl, token, instance, item.hash)} alt={label} />
+      <Box sx={{ minWidth: 0, flex: 1 }}>
+        <Typography variant="body2" sx={{ overflowWrap: 'anywhere', fontWeight: item.is_self ? 700 : 400 }}>{label}</Typography>
+        <Stack direction="row" spacing={0.5} sx={{ mt: 0.25, flexWrap: 'wrap', rowGap: 0.5 }}>
+          {item.is_king ? <Chip size="small" color="warning" icon={<WorkspacePremiumIcon />} label="King" /> : null}
+          {item.is_self ? <Chip size="small" variant="outlined" label="This file" /> : null}
+          {item.ext ? <Typography variant="caption" color="text.secondary">{item.ext}</Typography> : null}
+        </Stack>
+      </Box>
+    </Stack>
+  )
+  if (item.is_self || !onOpen) {
+    return <Box data-testid="relation-item" sx={{ py: 0.5, minWidth: 0 }}>{content}</Box>
+  }
+  return (
+    <Link
+      component="button"
+      type="button"
+      underline="hover"
+      color="inherit"
+      data-testid="relation-item"
+      onClick={() => void onOpen(item.hash, instance)}
+      sx={{ display: 'block', width: '100%', textAlign: 'left', py: 0.5, minWidth: 0 }}
+    >
+      {content}
+    </Link>
+  )
+}
+
+export default function DetailsNotesRelations({ apiUrl, token, online, hash, instance, onOpenItem }: Props) {
+  const [data, setData] = useState<DetailsExtras | null>(null)
+  const valid = /^[0-9a-f]{64}$/i.test(hash)
+
+  useEffect(() => {
+    let cancelled = false
+    setData(null)
+    if (!online || !valid) return
+    fetchDetailsExtras(apiUrl, token, instance, hash)
+      .then((result) => { if (!cancelled) setData(result) })
+      .catch(() => { if (!cancelled) setData(null) })
+    return () => { cancelled = true }
+  }, [apiUrl, token, online, hash, instance, valid])
+
+  if (!data || data.supported === false) return null
+  const notes = data.notes || []
+  const groups = (data.relations?.groups || []).filter((group) => group.items?.length)
+  if (!notes.length && !groups.length) return null
+
+  return (
+    <Box data-testid="details-notes-relations" sx={{ mt: 2, minWidth: 0, maxWidth: '100%' }}>
+      {notes.length ? (
+        <Box sx={{ minWidth: 0 }}>
+          <Divider sx={{ mb: 1.5 }} />
+          <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', mb: 1 }}>
+            <StickyNote2Icon fontSize="small" color="action" />
+            <Typography variant="subtitle2">Notes ({notes.length})</Typography>
+          </Stack>
+          <Stack spacing={1} sx={{ minWidth: 0 }}>
+            {notes.map((note) => <NoteCard key={note.name} note={note} />)}
+          </Stack>
+        </Box>
+      ) : null}
+      {groups.length ? (
+        <Box sx={{ minWidth: 0, mt: notes.length ? 2 : 0 }}>
+          <Divider sx={{ mb: 1.5 }} />
+          <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', mb: 1, flexWrap: 'wrap' }}>
+            <AccountTreeIcon fontSize="small" color="action" />
+            <Typography variant="subtitle2">Relations</Typography>
+            {data.relations?.is_king ? <Chip size="small" color="warning" icon={<WorkspacePremiumIcon />} label="This file is the king" /> : null}
+          </Stack>
+          <Stack spacing={1} sx={{ minWidth: 0 }}>
+            {groups.map((group) => (
+              <Accordion
+                key={group.kind}
+                disableGutters
+                elevation={0}
+                defaultExpanded={group.kind === 'duplicates' || group.kind === 'alternates'}
+                data-testid="relation-group"
+                sx={{ border: 1, borderColor: 'divider', borderRadius: 1, '&:before': { display: 'none' }, minWidth: 0, overflow: 'hidden' }}
+              >
+                <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+                  <Typography variant="subtitle2">{group.label} ({group.count})</Typography>
+                </AccordionSummary>
+                <AccordionDetails sx={{ pt: 0 }}>
+                  <Stack divider={<Divider flexItem />} sx={{ minWidth: 0 }}>
+                    {group.items.map((item) => (
+                      <RelationRow
+                        key={item.hash}
+                        item={item}
+                        apiUrl={apiUrl}
+                        token={token}
+                        instance={instance}
+                        onOpen={onOpenItem}
+                      />
+                    ))}
+                  </Stack>
+                </AccordionDetails>
+              </Accordion>
+            ))}
+          </Stack>
+        </Box>
+      ) : null}
+    </Box>
+  )
+}
