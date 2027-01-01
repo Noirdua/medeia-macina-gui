@@ -73,6 +73,15 @@ export function describeNoteJson(content: string): NoteJson {
     if (Array.isArray(obj.bookmarks)) {
       const n = obj.bookmarks.length
       summary = n + (n === 1 ? ' bookmark' : ' bookmarks')
+      if (Array.isArray(obj.annotations)) {
+        const entries = obj.annotations.filter((a): a is Record<string, unknown> => Boolean(a && typeof a === 'object'))
+        const highlights = entries.filter(a => a.type === 'highlight').length
+        const clips = entries.filter(a => a.type === 'clip').length
+        const notes = entries.length - highlights - clips
+        if (notes) summary += ', ' + notes + (notes === 1 ? ' note' : ' notes')
+        if (highlights) summary += ', ' + highlights + (highlights === 1 ? ' highlight' : ' highlights')
+        if (clips) summary += ', ' + clips + (clips === 1 ? ' clip' : ' clips')
+      }
     } else {
       const keys = Object.keys(obj)
       summary = keys.length + (keys.length === 1 ? ' field' : ' fields')
