@@ -1667,6 +1667,9 @@ export default function MedeiaPage() {
     readerUrl.searchParams.set('filename', filename)
     readerUrl.searchParams.set('mime', meta?.mime || '')
     readerUrl.searchParams.set('title', meta?.title || filename)
+    // Lets the reader store bookmarks in the Hydrus note "bookmarks" on this file.
+    if (meta?.hash) readerUrl.searchParams.set('hash', meta.hash)
+    if (meta?.instance) readerUrl.searchParams.set('instance', meta.instance)
     window.open(readerUrl.toString(), '_blank', 'noopener')
   }, [online, bookReaderAvailable, apiUrl, token])
 
@@ -2074,8 +2077,8 @@ export default function MedeiaPage() {
   }
   const detailPlaybackMeta = {
     title: detailFieldValues['title'] || '',
-    instance: detailFieldValues['instance'] || detailFieldValues['store'] || '',
-    hash: detailFieldValues['hash'] || '',
+    instance: detailFieldValues['instance'] || detailFieldValues['store'] || String(table?.details?.target?.instance || ''),
+    hash: detailFieldValues['hash'] || String(table?.details?.target?.hash || ''),
     mime: detailFieldValues['mime'] || '',
     ext: detailFieldValues['ext'] || detailFieldValues['extension'] || '',
   }
