@@ -179,3 +179,61 @@ export function parseMarkdown(source: string): MdBlock[] {
   flush()
   return blocks
 }
+
+export type ReaderTarget = {
+  location: string
+  page?: string
+  fraction?: number
+  kind?: string
+  label?: string
+}
+
+type Locatable = {
+  location?: string
+  page?: number | string
+  fraction?: number
+  kind?: string
+  label?: string
+}
+
+/** Build the reader target for a bookmark, note, highlight, clip or last position.
+ * Returns null when there is nothing the reader can reliably locate. */
+export function readerTarget(entry: Locatable | null | undefined): ReaderTarget | null {
+  if (!entry) return null
+  const raw = String(entry.location || '').trim()
+  const cfi = /^epubcfi(.+)$/.test(raw)
+  const href = Boolean(raw) && raw !== 'start' && !raw.startsWith('epubcfi(')
+    && !/^[a-z][a-z0-9+.-]*:/i.test(raw)
+    && (/[.#/]/.test(raw) || /^d+$/.test(raw))
+  const fraction = typeof entry.fraction === 'number' && Number.isFinite(entry.fraction)
+    && entry.fraction >= 0 && entry.fraction <= 1 ? entry.fraction : undefined
+  let page = entry.page !== undefined && entry.page !== null ? String(entry.page).trim() : ''
+  const kind = String(entry.kind || '').trim().toLowerCase()
+  const fixed = kind === 'pdf' || kind === 'djvu'
+  if (!page && fixed) {
+    const m = /^Pages+(d+)$/i.exec(String(entry.label || '').trim())
+    if (m) page = m[1]
+  }
+  const location = cfi || href ? raw : ''
+  const usablePage = Boolean(page) && (fixed || !kind)
+  if (!location && fraction === undefined && !usablePage) return null
+  const target: ReaderTarget = { location }
+  if (page) target.page = page
+  if (fraction !== undefined) target.fraction = fraction
+  if (kind) target.kind = kind
+  if (entry.label) target.label = String(entry.label)
+  return target
+}
+
+export function setReaderTarget(params: URLSearchParams, target?: string | ReaderTarget): void {
+  if (!target) return
+  if (typeof target === 'string') {
+    params.set('goto', target)
+    return
+  }
+  if (target.location) params.set('goto', target.location)
+  if (target.page) params.set('goto_page', target.page)
+  if (typeof target.fraction === 'number') params.set('goto_fraction', String(target.fraction))
+  if (target.kind) params.set('goto_kind', target.kind)
+  if (target.label) params.set('goto_label', target.label)
+}
