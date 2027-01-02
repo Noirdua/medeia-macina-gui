@@ -1,4 +1,5 @@
 import { fetchDetailsItem } from '../lib/detailsExtras'
+import { deletePreview } from '../lib/readableNotes'
 import { currentGuiUrl, parseDetailsLink } from '../lib/readerGui'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { isConfiguredPlugin, isSearchPlugin, isUploadPlugin, resolveUploadScope, restoreSearchScope, type SearchScope } from '../lib/workbenchNavigation.ts'
@@ -7,6 +8,8 @@ import {
   Alert,
   Box,
   Button,
+  Checkbox,
+  FormControlLabel,
   Card,
   CardContent,
   Container,
@@ -248,6 +251,8 @@ export default function MedeiaPage() {
   const [deleteHydrusInstance, setDeleteHydrusInstance] = useState('')
   const [deleteHydrusPlugin, setDeleteHydrusPlugin] = useState('hydrusnetwork')
   const [deleteBulkIndices, setDeleteBulkIndices] = useState<number[]>([])
+  const [deleteClipCount, setDeleteClipCount] = useState(0)
+  const [deleteClipsToo, setDeleteClipsToo] = useState(false)
   const [deletingFile, setDeletingFile] = useState(false)
   const [selectedRowsByMode, setSelectedRowsByMode] = useState<Record<string, Set<number>>>(() => {
     const restored: Record<string, Set<number>> = {}
@@ -1323,6 +1328,21 @@ export default function MedeiaPage() {
     }
   }
 
+  useEffect(() => {
+    setDeleteClipCount(0)
+    setDeleteClipsToo(false)
+    if (!deleteDialogOpen || deleteKind === 'file') return
+    let cancelled = false
+    const hashes = deleteKind === 'hydrus'
+      ? [deleteHydrusHash]
+      : deleteBulkIndices.map((idx) => String(playbackMetaFromRow(table?.rows?.[idx]).hash || '')).filter(Boolean)
+    const instance = deleteKind === 'hydrus' ? deleteHydrusInstance : String(playbackMetaFromRow(table?.rows?.[deleteBulkIndices[0]]).instance || '')
+    if (!hashes.length) return
+    deletePreview(apiUrl, token, instance, hashes).then((count) => { if (!cancelled) setDeleteClipCount(count) }).catch(() => {})
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deleteDialogOpen, deleteKind, deleteHydrusHash, deleteHydrusInstance, deleteBulkIndices])
+
   async function confirmDelete() {
     if (deleteKind === 'file' && !deleteTargetPath) return
     if (deleteKind === 'hydrus' && (!deleteHydrusHash || !deleteHydrusInstance)) return
@@ -1331,7 +1351,7 @@ export default function MedeiaPage() {
     setError('')
     try {
       if (deleteKind === 'hydrus-bulk') {
-        const data = await postApi(apiUrl, '/items/delete', { indices: deleteBulkIndices }, token)
+        const data = await postApi(apiUrl, '/items/delete', { indices: deleteBulkIndices, delete_clips: deleteClipsToo }, token)
         setDeleteDialogOpen(false)
         setDeleteBulkIndices([])
         setSelectedRows(new Set())
@@ -1346,6 +1366,7 @@ export default function MedeiaPage() {
           plugin: deleteHydrusPlugin || defaultStore,
           hash: deleteHydrusHash,
           instance: deleteHydrusInstance,
+          delete_clips: deleteClipsToo,
         }, token)
         setDeleteDialogOpen(false)
         setDeleteHydrusHash('')
@@ -1653,7 +1674,7 @@ export default function MedeiaPage() {
     }
   }, [online, mpvAvailable, busy, apiUrl, token, plugins])
 
-  const openBook = useCallback((path: string, meta?: PlaybackMeta) => {
+  const openBook = useCallback((path: string, meta?: PlaybackMeta, goto?: string) => {
     if (!online || !bookReaderAvailable) return
     const filename = bookFilenameForTarget(path, meta?.title, meta?.mime, meta?.ext)
     const params = new URLSearchParams({ token, filename })
@@ -1674,6 +1695,7 @@ export default function MedeiaPage() {
     if (meta?.instance) readerUrl.searchParams.set('instance', meta.instance)
     // The reader is served by the API; tell it where this GUI lives.
     readerUrl.searchParams.set('gui', currentGuiUrl())
+    if (goto) readerUrl.searchParams.set('goto', goto)
     window.open(readerUrl.toString(), '_blank', 'noopener')
   }, [online, bookReaderAvailable, apiUrl, token])
 
@@ -2912,6 +2934,17 @@ export default function MedeiaPage() {
                 ? `${deleteHydrusPlugin} / ${deleteHydrusInstance} — ${deleteHydrusHash || deleteTargetPath}`
                 : deleteTargetPath}
           </Typography>
+          {deleteKind !== 'file' && deleteClipCount > 0 ? (
+            <Box sx={{ mt: 1.5 }} data-testid="delete-clips-option">
+              <DialogContentText>
+                {deleteKind === 'hydrus-bulk' ? 'These items have ' : 'This book has '}{deleteClipCount} screen clip{deleteClipCount === 1 ? '' : 's'}.
+              </DialogContentText>
+              <FormControlLabel
+                control={<Checkbox checked={deleteClipsToo} onChange={(event) => setDeleteClipsToo(event.target.checked)} />}
+                label="Also delete the screen clips"
+              />
+            </Box>
+          ) : null}
         </DialogContent>
         <DialogActions sx={{ px: 3, py: 2 }}>
           <Button onClick={() => setDeleteDialogOpen(false)} disabled={deletingFile}>Cancel</Button>
