@@ -29,7 +29,7 @@ type Props = {
   detailPlaybackMeta: PlaybackMeta
   detailPlayableTarget: string
   detailBookTarget: string
-  openBook: (path: string, meta?: PlaybackMeta) => void | Promise<void>
+  openBook: (path: string, meta?: PlaybackMeta, goto?: string) => void | Promise<void>
   openRelatedItem?: (hash: string, instance: string) => void | Promise<void>
   apiUrl: string
   token: string
@@ -760,6 +760,9 @@ export default function ItemDetailsPanel({
         hash={copyTargetHash}
         instance={copyTargetInstance}
         onOpenItem={openRelatedItem}
+        onOpenReader={detailBookTarget ? (location) => {
+          void openBook(detailBookTarget, detailPlaybackMeta, location)
+        } : undefined}
       />
     </Paper>
   )

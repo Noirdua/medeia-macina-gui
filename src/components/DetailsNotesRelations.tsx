@@ -30,6 +30,8 @@ import {
   type NoteEntry,
   type RelationItem,
 } from '../lib/detailsExtras'
+import { AddNote, BookmarksNote, PlainNote, RawNote, ScreenClipNote } from './ReadableNotes'
+import { isBookmarksNote, isScreenClipNote } from '../lib/readableNotes'
 
 const phone = '@media (max-width:599.95px)'
 
@@ -40,6 +42,8 @@ type Props = {
   hash: string
   instance: string
   onOpenItem?: (hash: string, instance: string) => void | Promise<void>
+  onOpenReader?: (location: string) => void
+  reloadKey?: number
 }
 
 async function copyText(text: string): Promise<boolean> {
@@ -85,27 +89,39 @@ function NoteText({ text }: { text: string }) {
   )
 }
 
-function NoteCard({ note }: { note: NoteEntry }) {
+function NoteCard({ note, apiUrl, token, hash, instance, onOpenItem, onOpenReader, onChanged }: {
+  note: NoteEntry
+  apiUrl: string
+  token: string
+  hash: string
+  instance: string
+  onOpenItem?: (hash: string, instance: string) => void | Promise<void>
+  onOpenReader?: (location: string) => void
+  onChanged: () => void
+}) {
   const info = useMemo(() => describeNoteJson(note.content), [note.content])
+  const bookmarks = isBookmarksNote(note.name, note.content)
+  const clip = isScreenClipNote(note.name, note.content)
+  const [raw, setRaw] = useState(false)
   const [copied, setCopied] = useState(false)
-  const chars = note.content.length
+  const structured = bookmarks || clip || !info.isJson
   return (
     <Accordion
       disableGutters
       elevation={0}
-      defaultExpanded={!info.isJson}
+      defaultExpanded
       data-testid="details-note"
       sx={{ border: 1, borderColor: 'divider', borderRadius: 1, '&:before': { display: 'none' }, minWidth: 0, overflow: 'hidden' }}
     >
       <AccordionSummary expandIcon={<ExpandMoreIcon />} sx={{ minWidth: 0, '& .MuiAccordionSummary-content': { minWidth: 0, my: 1 } }}>
         <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minWidth: 0, flexWrap: 'wrap', rowGap: 0.5 }}>
           <Typography variant="subtitle2" sx={{ overflowWrap: 'anywhere', minWidth: 0 }}>{note.name}</Typography>
-          {info.isJson ? <Chip size="small" label={'JSON · ' + info.summary} /> : null}
-          <Typography variant="caption" color="text.secondary">{chars.toLocaleString()} chars</Typography>
+          {info.isJson && !bookmarks && !clip ? <Chip size="small" label={info.summary} /> : null}
         </Stack>
       </AccordionSummary>
       <AccordionDetails sx={{ pt: 0, minWidth: 0 }}>
-        <Stack direction="row" sx={{ justifyContent: 'flex-end', mb: 0.5 }}>
+        <Stack direction="row" spacing={0.5} sx={{ justifyContent: 'flex-end', mb: 0.5, flexWrap: 'wrap' }}>
+          <Button size="small" onClick={() => setRaw((v) => !v)} aria-pressed={raw}>{raw ? 'Hide raw' : 'View raw'}</Button>
           <Button
             size="small"
             startIcon={copied ? <CheckIcon fontSize="small" /> : <ContentCopyIcon fontSize="small" />}
@@ -120,26 +136,17 @@ function NoteCard({ note }: { note: NoteEntry }) {
             {copied ? 'Copied' : 'Copy'}
           </Button>
         </Stack>
-        {info.isJson ? (
-          <Box
-            component="pre"
-            sx={{
-              m: 0,
-              p: 1,
-              bgcolor: 'action.hover',
-              borderRadius: 1,
-              fontSize: 12,
-              whiteSpace: 'pre-wrap',
-              overflowWrap: 'anywhere',
-              maxHeight: 360,
-              overflow: 'auto',
-              maxWidth: '100%',
-            }}
-          >
-            {info.pretty}
-          </Box>
+        {raw || !structured ? (
+          <Stack spacing={0.5} sx={{ minWidth: 0 }}>
+            {!structured ? <Typography variant="body2" color="text.secondary">{info.summary ? 'Stored data · ' + info.summary : 'Stored data'}</Typography> : null}
+            <RawNote content={note.content} />
+          </Stack>
+        ) : bookmarks ? (
+          <BookmarksNote apiUrl={apiUrl} token={token} hash={hash} instance={instance} content={note.content} onOpenItem={onOpenItem} onOpenReader={onOpenReader} />
+        ) : clip ? (
+          <ScreenClipNote content={note.content} instance={instance} onOpenItem={onOpenItem} />
         ) : (
-          <NoteText text={note.content} />
+          <PlainNote apiUrl={apiUrl} token={token} hash={hash} instance={instance} note={note} onChanged={onChanged} />
         )}
       </AccordionDetails>
     </Accordion>
@@ -211,8 +218,9 @@ export function RelationRow({
   )
 }
 
-export default function DetailsNotesRelations({ apiUrl, token, online, hash, instance, onOpenItem }: Props) {
+export default function DetailsNotesRelations({ apiUrl, token, online, hash, instance, onOpenItem, onOpenReader }: Props) {
   const [data, setData] = useState<DetailsExtras | null>(null)
+  const [reload, setReload] = useState(0)
   const valid = /^[0-9a-f]{64}$/i.test(hash)
 
   useEffect(() => {
@@ -223,7 +231,7 @@ export default function DetailsNotesRelations({ apiUrl, token, online, hash, ins
       .then((result) => { if (!cancelled) setData(result) })
       .catch(() => { if (!cancelled) setData(null) })
     return () => { cancelled = true }
-  }, [apiUrl, token, online, hash, instance, valid])
+  }, [apiUrl, token, online, hash, instance, valid, reload])
 
   if (!data || data.supported === false) return null
   const notes = data.notes || []
@@ -244,7 +252,10 @@ export default function DetailsNotesRelations({ apiUrl, token, online, hash, ins
             <Typography variant="subtitle2">Notes ({notes.length})</Typography>
           </Stack>
           <Stack spacing={1} sx={{ minWidth: 0 }}>
-            {notes.map((note) => <NoteCard key={note.name} note={note} />)}
+            {notes.map((note) => (
+              <NoteCard key={note.name} note={note} apiUrl={apiUrl} token={token} hash={hash} instance={instance} onOpenItem={onOpenItem} onOpenReader={onOpenReader} onChanged={() => setReload((n) => n + 1)} />
+            ))}
+            <AddNote apiUrl={apiUrl} token={token} hash={hash} instance={instance} existing={notes.map((n) => n.name)} onChanged={() => setReload((n) => n + 1)} />
           </Stack>
         </Box>
       ) : null}
