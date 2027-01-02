@@ -1,5 +1,5 @@
 import { fetchDetailsItem } from '../lib/detailsExtras'
-import { deletePreview } from '../lib/readableNotes'
+import { deletePreview, setReaderTarget, type ReaderTarget } from '../lib/readableNotes'
 import { currentGuiUrl, parseDetailsLink } from '../lib/readerGui'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { isConfiguredPlugin, isSearchPlugin, isUploadPlugin, resolveUploadScope, restoreSearchScope, type SearchScope } from '../lib/workbenchNavigation.ts'
@@ -1674,7 +1674,7 @@ export default function MedeiaPage() {
     }
   }, [online, mpvAvailable, busy, apiUrl, token, plugins])
 
-  const openBook = useCallback((path: string, meta?: PlaybackMeta, goto?: string) => {
+  const openBook = useCallback((path: string, meta?: PlaybackMeta, goto?: string | ReaderTarget) => {
     if (!online || !bookReaderAvailable) return
     const filename = bookFilenameForTarget(path, meta?.title, meta?.mime, meta?.ext)
     const params = new URLSearchParams({ token, filename })
@@ -1695,7 +1695,7 @@ export default function MedeiaPage() {
     if (meta?.instance) readerUrl.searchParams.set('instance', meta.instance)
     // The reader is served by the API; tell it where this GUI lives.
     readerUrl.searchParams.set('gui', currentGuiUrl())
-    if (goto) readerUrl.searchParams.set('goto', goto)
+    setReaderTarget(readerUrl.searchParams, goto)
     window.open(readerUrl.toString(), '_blank', 'noopener')
   }, [online, bookReaderAvailable, apiUrl, token])
 

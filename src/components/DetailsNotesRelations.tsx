@@ -31,7 +31,7 @@ import {
   type RelationItem,
 } from '../lib/detailsExtras'
 import { AddNote, BookmarksNote, PlainNote, RawNote, ScreenClipNote } from './ReadableNotes'
-import { isBookmarksNote, isScreenClipNote } from '../lib/readableNotes'
+import { isBookmarksNote, isScreenClipNote, type ReaderTarget } from '../lib/readableNotes'
 
 const phone = '@media (max-width:599.95px)'
 
@@ -42,7 +42,7 @@ type Props = {
   hash: string
   instance: string
   onOpenItem?: (hash: string, instance: string) => void | Promise<void>
-  onOpenReader?: (location: string) => void
+  onOpenReader?: (target: ReaderTarget) => void
   reloadKey?: number
 }
 
@@ -96,7 +96,7 @@ function NoteCard({ note, apiUrl, token, hash, instance, onOpenItem, onOpenReade
   hash: string
   instance: string
   onOpenItem?: (hash: string, instance: string) => void | Promise<void>
-  onOpenReader?: (location: string) => void
+  onOpenReader?: (target: ReaderTarget) => void
   onChanged: () => void
 }) {
   const info = useMemo(() => describeNoteJson(note.content), [note.content])

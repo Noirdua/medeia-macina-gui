@@ -31,7 +31,7 @@ import {
   parseJsonObject,
   parseMarkdown,
   percentLabel,
-  placeLabel,
+  placeLabel, readerTarget, type ReaderTarget,
   saveBookmarks,
   setNote,
   shortHash,
@@ -46,7 +46,7 @@ type Common = {
   hash: string
   instance: string
   onOpenItem?: (hash: string, instance: string) => void | Promise<void>
-  onOpenReader?: (location: string) => void
+  onOpenReader?: (target: ReaderTarget) => void
 }
 
 async function copyText(text: string): Promise<boolean> {
@@ -258,7 +258,11 @@ export function BookmarksNote({ apiUrl, token, hash, instance, content, onOpenIt
     })
   }
 
-  const open = (location?: string) => onOpenReader && location ? () => onOpenReader(location) : undefined
+  const open = (entry?: Omit<BookmarkEntry, 'id'> | null) => {
+    if (!onOpenReader || !entry) return undefined
+    const target = readerTarget(entry)
+    return target ? () => onOpenReader(target) : undefined
+  }
   const bookmarks = state.bookmarks || []
   const annotations = state.annotations || []
   const notes = annotations.filter((a) => a.type !== 'highlight' && a.type !== 'clip')
@@ -283,7 +287,7 @@ export function BookmarksNote({ apiUrl, token, hash, instance, content, onOpenIt
             </Typography>
             <Meta parts={[formatNoteDate(position.updated)]} />
           </Box>
-          <EntryActions onOpen={open(position.location)} onDelete={removePosition} busy={busy} />
+          <EntryActions onOpen={open(position)} onDelete={removePosition} busy={busy} />
         </Stack>
       ) : null}
       {section('Bookmarks', bookmarks.length, bookmarks.map((item) => (
@@ -292,7 +296,7 @@ export function BookmarksNote({ apiUrl, token, hash, instance, content, onOpenIt
             <Typography variant="body2">{placeLabel(item, 'Bookmark')}</Typography>
             <Meta parts={[item.page !== undefined && !/page/i.test(item.label || '') ? 'Page ' + item.page : '', percentLabel(item.fraction), formatNoteDate(item.updated || item.created)]} />
           </Box>
-          <EntryActions onOpen={open(item.location)} onEdit={() => editBookmark(item)} onDelete={() => remove(item.id, placeLabel(item, 'this bookmark'))} busy={busy} />
+          <EntryActions onOpen={open(item)} onEdit={() => editBookmark(item)} onDelete={() => remove(item.id, placeLabel(item, 'this bookmark'))} busy={busy} />
         </Stack>
       )))}
       {section('Reading notes', notes.length, notes.map((item) => (
@@ -301,7 +305,7 @@ export function BookmarksNote({ apiUrl, token, hash, instance, content, onOpenIt
             <PlainText text={item.text || ''} />
             <Meta parts={[placeLabel(item, ''), percentLabel(item.fraction), formatNoteDate(item.updated || item.created)]} />
           </Box>
-          <EntryActions onOpen={open(item.location)} onEdit={() => editAnnotation(item, 'text')} onDelete={() => remove(item.id, 'this reading note')} busy={busy} />
+          <EntryActions onOpen={open(item)} onEdit={() => editAnnotation(item, 'text')} onDelete={() => remove(item.id, 'this reading note')} busy={busy} />
         </Stack>
       )))}
       {section('Highlights', highlights.length, highlights.map((item) => (
@@ -311,7 +315,7 @@ export function BookmarksNote({ apiUrl, token, hash, instance, content, onOpenIt
             {item.text ? <PlainText text={item.text} /> : null}
             <Meta parts={[placeLabel(item, ''), percentLabel(item.fraction), formatNoteDate(item.updated || item.created)]} />
           </Box>
-          <EntryActions onOpen={open(item.location)} onEdit={() => editAnnotation(item, 'text')} onDelete={() => remove(item.id, 'this highlight')} busy={busy} />
+          <EntryActions onOpen={open(item)} onEdit={() => editAnnotation(item, 'text')} onDelete={() => remove(item.id, 'this highlight')} busy={busy} />
         </Stack>
       )))}
       {section('Screen clips', clips.length, clips.map((item) => {
@@ -333,7 +337,7 @@ export function BookmarksNote({ apiUrl, token, hash, instance, content, onOpenIt
               <Meta parts={[item.page !== undefined && !/page/i.test(item.label || '') ? 'Page ' + item.page : '', percentLabel(item.fraction), formatNoteDate(item.updated || item.created)]} />
               <IdLine hash={clipHash} fileId={item.file_id} />
             </Box>
-            <EntryActions onOpen={open(item.location)} onEdit={() => editAnnotation(item, 'label')} onDelete={() => remove(item.id, 'this screen clip entry')} busy={busy} />
+            <EntryActions onOpen={open(item)} onEdit={() => editAnnotation(item, 'label')} onDelete={() => remove(item.id, 'this screen clip entry')} busy={busy} />
           </Stack>
         )
       }))}

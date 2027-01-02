@@ -1,3 +1,4 @@
+import type { ReaderTarget } from '../lib/readableNotes'
 import React, { useState } from 'react'
 import {
   Autocomplete,
@@ -29,7 +30,7 @@ type Props = {
   detailPlaybackMeta: PlaybackMeta
   detailPlayableTarget: string
   detailBookTarget: string
-  openBook: (path: string, meta?: PlaybackMeta, goto?: string) => void | Promise<void>
+  openBook: (path: string, meta?: PlaybackMeta, goto?: string | ReaderTarget) => void | Promise<void>
   openRelatedItem?: (hash: string, instance: string) => void | Promise<void>
   apiUrl: string
   token: string
